@@ -5,7 +5,7 @@ The RAG project is never modified: this script only calls its public HTTP API.
 Usage::
 
     python scripts/register_rag_key.py
-    python scripts/register_rag_key.py --base-url http://127.0.0.1:18000 --force
+    python scripts/register_rag_key.py --base-url http://127.0.0.1:8000 --force
 
 The plaintext API key is written to the local ``.env`` only (git-ignored).
 """
@@ -75,7 +75,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Register an EduMate RAG service API key")
     parser.add_argument(
         "--base-url",
-        default=os.getenv("RAG_BASE_URL", "http://127.0.0.1:18000"),
+        default=os.getenv("RAG_BASE_URL", "http://127.0.0.1:8000"),
         help="RAG service base URL (default: %(default)s)",
     )
     parser.add_argument("--username", default=DEFAULT_USERNAME)

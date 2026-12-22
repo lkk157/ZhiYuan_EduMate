@@ -63,7 +63,7 @@ services:
       DATABASE_URL: ""
       REDIS_URL: redis://redis:6379/0
       REDIS_ENABLED: "true"
-      RAG_BASE_URL: ${RAG_BASE_URL_DOCKER:-http://host.docker.internal:18000}
+      RAG_BASE_URL: ${RAG_BASE_URL_DOCKER:-http://host.docker.internal:8000}
       RAG_API_KEY: ${RAG_API_KEY:-}
       RAG_TIMEOUT_SECONDS: ${RAG_TIMEOUT_SECONDS:-300}
       RAG_CONNECT_TIMEOUT_SECONDS: ${RAG_CONNECT_TIMEOUT_SECONDS:-10}
