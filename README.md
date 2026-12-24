@@ -5,7 +5,7 @@
 - **EduMate 主服务**：用户/权限、课程体系、资料元数据、问答记录、推荐、学情与治理。
 - **知源 RAG 服务**（已有，独立部署）：文档解析、向量检索与 LLM 生成，通过 `/v1` HTTP API 接入。
 
-> 当前进度：**阶段一（P1.1–P1.9）已完成，tag `v0.1.0-phase1`**。三角色权限、课程/资料审核与真实 RAG 索引、选课与邀请码、个人知识库、带引用问答、基础推荐、资料在线预览、自动审核与批量审核均已交付；P1.9.1 已支持软删除同步清理 RAG 向量；`docker compose up -d --build` 可一键启动，演示数据与冒烟脚本已通过验收。完整阶段计划见 [docs/project-flow.md](docs/project-flow.md)，需求见 [docs/requirements.md](docs/requirements.md)，API 见 [docs/api.md](docs/api.md)。
+> 当前进度：**阶段一（P1.1–P1.10）已完成并收尾，tag `v0.1.0-phase1`**。三角色权限、课程/资料审核与真实 RAG 索引、选课与邀请码、个人知识库、带引用问答、基础推荐、资料在线预览、自动审核与批量审核均已交付；P1.9.1 已支持软删除同步清理 RAG 向量，P1.10 完成前端阶段残留清理与教师首页真实数据接入；`docker compose up -d --build` 可一键启动，演示数据与冒烟脚本已通过验收。完整阶段计划见 [docs/project-flow.md](docs/project-flow.md)，需求见 [docs/requirements.md](docs/requirements.md)，API 见 [docs/api.md](docs/api.md)。
 
 ## 技术栈
 
@@ -154,7 +154,7 @@ EduMate 使用 `X-API-Key` 鉴权。首次接入时运行：
 | RAG API | 18000（容器内 8000） |
 | MySQL | 3307（容器内 3306） |
 | Redis | 6379 |
-| Docker Web（阶段一末） | 8080 |
+| Docker Web | 8080 |
 
 ## 资料在线预览
 

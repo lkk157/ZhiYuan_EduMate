@@ -1,25 +1,155 @@
 <script setup>
-const stats = [
-  { label: '我的课程', value: '—', hint: 'P1.4 接入', icon: 'Notebook', tone: 'blue' },
-  { label: '待审核资料', value: '—', hint: 'P1.5 接入', icon: 'DocumentChecked', tone: 'orange' },
-  { label: '学生提问', value: '—', hint: 'P1.6 接入', icon: 'ChatDotRound', tone: 'green' },
-  { label: '平均掌握度', value: '—', hint: '阶段二接入', icon: 'TrendCharts', tone: 'purple' },
-]
+import { computed, onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+
+import { listCourses } from '@/api/course'
+import { listMaterials } from '@/api/material'
+import { courseStatusLabel, courseStatusType } from '@/utils/course'
+import { formatDateTime } from '@/utils/format'
+import {
+  indexStatusLabel,
+  indexStatusType,
+  materialStatusLabel,
+  materialStatusType,
+} from '@/utils/material'
+
+const loading = ref(false)
+const courseTotal = ref(null)
+const approvedCourseCount = ref(null)
+const studentSeatCount = ref(null)
+const pendingMaterialCount = ref(null)
+const indexedMaterialCount = ref(null)
+const failedMaterialCount = ref(null)
+const recentCourses = ref([])
+const recentMaterials = ref([])
 
 const actions = [
   { title: '创建课程', text: '搭建章节与知识点，提交管理员审核', path: '/teacher/courses', icon: 'Plus' },
   { title: '上传资料', text: '上传课件，审核通过后自动建立 RAG 索引', path: '/teacher/materials', icon: 'UploadFilled' },
-  { title: '查看学情', text: '了解班级掌握度、薄弱知识点与高频问题', path: '/teacher/analytics', icon: 'DataAnalysis' },
 ]
+
+const stats = computed(() => [
+  {
+    label: '我的课程',
+    value: courseTotal.value ?? '—',
+    hint:
+      approvedCourseCount.value === null
+        ? '课程创建与发布'
+        : `已发布 ${approvedCourseCount.value} 门`,
+    icon: 'Notebook',
+    tone: 'blue',
+  },
+  {
+    label: '待审核资料',
+    value: pendingMaterialCount.value ?? '—',
+    hint:
+      pendingMaterialCount.value === null || pendingMaterialCount.value > 0
+        ? '等待管理员审核'
+        : '暂无待审核资料',
+    icon: 'DocumentChecked',
+    tone: 'orange',
+  },
+  {
+    label: '选课人次',
+    value: studentSeatCount.value ?? '—',
+    hint: '各课程学生数累计',
+    icon: 'User',
+    tone: 'green',
+  },
+  {
+    label: '已索引资料',
+    value: indexedMaterialCount.value ?? '—',
+    hint: failedMaterialCount.value
+      ? `另有 ${failedMaterialCount.value} 份索引失败`
+      : '可供学生问答引用',
+    icon: 'Collection',
+    tone: 'purple',
+  },
+])
+
+const activities = computed(() => {
+  const courseItems = recentCourses.value.map((course) => ({
+    key: `course-${course.id}`,
+    title: course.title,
+    meta: `创建课程 · ${course.chapter_count} 章节 · ${course.knowledge_count} 知识点`,
+    tag: courseStatusLabel(course.status),
+    tagType: courseStatusType(course.status),
+    time: course.created_at,
+    to: `/teacher/courses/${course.id}`,
+  }))
+  const materialItems = recentMaterials.value.map((material) => {
+    const approved = material.status === 'approved'
+    return {
+      key: `material-${material.id}`,
+      title: material.title,
+      meta: `上传资料 · ${material.course_title || '未关联课程'}`,
+      tag: approved
+        ? indexStatusLabel(material.index_status)
+        : materialStatusLabel(material.status),
+      tagType: approved
+        ? indexStatusType(material.index_status)
+        : materialStatusType(material.status),
+      time: material.created_at,
+      to: '/teacher/materials',
+    }
+  })
+  return [...courseItems, ...materialItems]
+    .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
+    .slice(0, 6)
+})
+
+async function load() {
+  loading.value = true
+  const [courses, recent, pending, indexed, failed] = await Promise.allSettled([
+    listCourses({ page: 1, page_size: 100 }),
+    listMaterials({ page: 1, page_size: 6 }),
+    listMaterials({ status: 'pending', page: 1, page_size: 1 }),
+    listMaterials({ index_status: 'indexed', page: 1, page_size: 1 }),
+    listMaterials({ index_status: 'failed', page: 1, page_size: 1 }),
+  ])
+
+  if (courses.status === 'fulfilled') {
+    const payload = courses.value?.data || {}
+    const items = payload.items || []
+    courseTotal.value = payload.total ?? items.length
+    approvedCourseCount.value = items.filter((item) => item.status === 'approved').length
+    studentSeatCount.value = items.reduce(
+      (sum, item) => sum + (item.student_count || 0),
+      0,
+    )
+    recentCourses.value = items.slice(0, 5)
+  }
+  if (recent.status === 'fulfilled') {
+    recentMaterials.value = recent.value?.data?.items || []
+  }
+  if (pending.status === 'fulfilled') {
+    pendingMaterialCount.value = pending.value?.data?.total ?? 0
+  }
+  if (indexed.status === 'fulfilled') {
+    indexedMaterialCount.value = indexed.value?.data?.total ?? 0
+  }
+  if (failed.status === 'fulfilled') {
+    failedMaterialCount.value = failed.value?.data?.total ?? 0
+  }
+
+  if (
+    [courses, recent, pending, indexed, failed].some((result) => result.status === 'rejected')
+  ) {
+    ElMessage.error('教学工作台数据加载不完整，请稍后重试')
+  }
+  loading.value = false
+}
+
+onMounted(load)
 </script>
 
 <template>
-  <div class="em-page teacher-home">
+  <div v-loading="loading" class="em-page teacher-home">
     <section class="hero em-card">
       <div>
         <span class="em-eyebrow">TEACHER WORKSPACE</span>
         <h1>教学工作台</h1>
-        <p>管理课程与资料，观察学生学习状态，让教学内容持续迭代。</p>
+        <p>管理课程与资料，让教学内容持续迭代。</p>
       </div>
       <div class="hero-actions">
         <router-link to="/teacher/courses">
@@ -64,9 +194,28 @@ const actions = [
           <span class="em-eyebrow">RECENT ACTIVITY</span>
           <h2>最近动态</h2>
         </div>
-        <span class="section-note">P1.5 接入</span>
+        <span class="section-note">课程与资料</span>
       </div>
-      <el-empty description="暂无教学动态，创建课程或上传资料后会显示在这里。" />
+
+      <div v-if="activities.length" class="activity-list">
+        <router-link
+          v-for="item in activities"
+          :key="item.key"
+          :to="item.to"
+          class="activity-item"
+        >
+          <div class="activity-main">
+            <strong>{{ item.title }}</strong>
+            <small>{{ item.meta }} · {{ formatDateTime(item.time) }}</small>
+          </div>
+          <el-tag size="small" :type="item.tagType" effect="light">{{ item.tag }}</el-tag>
+        </router-link>
+      </div>
+      <el-empty
+        v-else
+        description="暂无教学动态，创建课程或上传资料后会显示在这里。"
+        :image-size="86"
+      />
     </section>
   </div>
 </template>
@@ -147,7 +296,7 @@ const actions = [
 
 .action-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -212,6 +361,50 @@ const actions = [
   background: #f1f6fd;
   color: #6b7a90;
   font-size: 11px;
+}
+
+.activity-list {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.activity-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  background: #f8faff;
+  color: inherit;
+  transition: background 0.2s ease;
+}
+
+.activity-item:hover {
+  background: #eef5ff;
+}
+
+.activity-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.activity-main strong {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.activity-main small {
+  overflow: hidden;
+  color: var(--em-text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 1180px) {

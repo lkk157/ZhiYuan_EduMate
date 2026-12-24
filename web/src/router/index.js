@@ -70,7 +70,7 @@ const routes = [
       {
         path: 'practice',
         component: () => import('@/views/PlaceholderView.vue'),
-        meta: { title: '习题练习', description: '习题与答题将在阶段二接入。' },
+        meta: { title: '习题练习', description: '习题与答题功能正在开发中，敬请期待。' },
       },
     ],
   },
@@ -103,7 +103,7 @@ const routes = [
       {
         path: 'analytics',
         component: () => import('@/views/PlaceholderView.vue'),
-        meta: { title: '学情看板', description: '学情分析将在阶段二接入。' },
+        meta: { title: '学情看板', description: '学情分析功能正在开发中，敬请期待。' },
       },
     ],
   },
@@ -146,7 +146,7 @@ const routes = [
       {
         path: 'settings',
         component: () => import('@/views/PlaceholderView.vue'),
-        meta: { title: '系统配置', description: '系统配置将在阶段二接入。' },
+        meta: { title: '系统配置', description: '系统配置功能正在开发中，敬请期待。' },
       },
     ],
   },

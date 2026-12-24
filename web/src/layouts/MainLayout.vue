@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Bell, Expand, Fold, Search } from '@element-plus/icons-vue'
+import { ArrowDown, Expand, Fold } from '@element-plus/icons-vue'
 
 import BrandLogo from '@/components/BrandLogo.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -11,7 +11,6 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const search = ref('')
 const collapsed = ref(false)
 const mobileOpen = ref(false)
 
@@ -106,19 +105,6 @@ function onCommand(command) {
         </div>
 
         <div class="topbar-right">
-          <el-input
-            v-model="search"
-            class="topbar-search"
-            placeholder="搜索课程、资料…"
-            :prefix-icon="Search"
-            clearable
-          />
-          <button class="icon-button" type="button" aria-label="通知">
-            <el-badge is-dot>
-              <el-icon><Bell /></el-icon>
-            </el-badge>
-          </button>
-
           <el-dropdown trigger="click" @command="onCommand">
             <button class="user-chip" type="button">
               <div class="user-avatar">{{ initial }}</div>
@@ -325,16 +311,6 @@ function onCommand(command) {
   color: var(--em-primary);
 }
 
-.topbar-search {
-  width: 230px;
-}
-
-.topbar-search :deep(.el-input__wrapper) {
-  height: 38px;
-  border-radius: 11px;
-  background: #fff;
-}
-
 .user-chip {
   gap: 10px;
   padding: 4px 10px 4px 4px;
@@ -368,12 +344,6 @@ function onCommand(command) {
   background: rgba(20, 35, 55, 0.36);
 }
 
-@media (max-width: 1180px) {
-  .topbar-search {
-    width: 180px;
-  }
-}
-
 @media (max-width: 1023px) {
   .sidebar {
     position: fixed;
@@ -389,10 +359,6 @@ function onCommand(command) {
   .is-collapsed .sidebar {
     width: var(--em-sidebar-width);
     flex-basis: var(--em-sidebar-width);
-  }
-
-  .topbar-search {
-    display: none;
   }
 
   .topbar {

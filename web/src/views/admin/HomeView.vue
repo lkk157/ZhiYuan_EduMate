@@ -49,7 +49,7 @@ const shortcuts = [
   { title: '用户管理', text: '账号、角色与状态', path: '/admin/users', icon: 'User' },
   { title: '课程审核', text: '课程与资料审核', path: '/admin/reviews', icon: 'DocumentChecked' },
   { title: '审计日志', text: '关键操作可追溯', path: '/admin/audit', icon: 'Tickets' },
-  { title: '系统配置', text: 'RAG 与推荐策略', path: '/admin/settings', icon: 'Setting' },
+  { title: '资料审核', text: '课程资料审核与索引状态', path: '/admin/materials', icon: 'Files' },
 ]
 
 const checkLabels = {
@@ -89,7 +89,7 @@ onMounted(async () => {
       <div>
         <span class="em-eyebrow">ADMIN CONSOLE</span>
         <h1>系统治理中心</h1>
-        <p>用户、权限、审核、审计与系统配置的统一入口。</p>
+        <p>用户、权限、审核与审计的统一入口。</p>
       </div>
       <div class="hero-status">
         <span class="status-dot" :class="{ ok: readiness?.status === 'ok' }" />

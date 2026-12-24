@@ -43,7 +43,7 @@ onMounted(load)
       <div>
         <span class="em-eyebrow">ROLE MATRIX</span>
         <h1>角色权限</h1>
-        <p>查看系统内置角色的权限矩阵。细粒度权限编辑将在阶段二提供。</p>
+        <p>查看系统内置角色及其权限范围，当前为只读视图。</p>
       </div>
       <div class="summary-chip">
         <el-icon><Lock /></el-icon>

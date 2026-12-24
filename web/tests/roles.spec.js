@@ -17,6 +17,16 @@ describe('role helpers', () => {
     expect(menuForRole('unknown')).toEqual([])
   })
 
+  it('only exposes delivered modules in navigation', () => {
+    const unreleased = ['习题练习', '学情看板', '系统配置']
+    for (const role of ['student', 'teacher', 'admin']) {
+      const labels = menuForRole(role).map((item) => item.label)
+      for (const label of unreleased) {
+        expect(labels).not.toContain(label)
+      }
+    }
+  })
+
   it('labels roles in Chinese', () => {
     expect(roleLabel('student')).toBe('学生')
     expect(roleLabel('teacher')).toBe('教师')
