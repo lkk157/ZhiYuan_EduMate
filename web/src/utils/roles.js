@@ -18,11 +18,13 @@ export const ROLE_MENUS = {
     { label: '问答记录', path: '/student/qa-history', icon: 'Clock' },
     { label: '学习资料', path: '/student/materials', icon: 'FolderOpened' },
     { label: '我的知识库', path: '/student/knowledge-bases', icon: 'Files' },
+    { label: '习题练习', path: '/student/practice', icon: 'EditPen' },
   ],
   teacher: [
     { label: '教师首页', path: '/teacher/home', icon: 'HomeFilled' },
     { label: '课程管理', path: '/teacher/courses', icon: 'Notebook' },
     { label: '资料上传', path: '/teacher/materials', icon: 'UploadFilled' },
+    { label: '题库管理', path: '/teacher/exercises', icon: 'EditPen' },
   ],
   admin: [
     { label: '仪表盘', path: '/admin/home', icon: 'Odometer' },

@@ -42,6 +42,9 @@ ACTION_MATERIAL_DELETE = "material.delete"
 ACTION_KB_CREATE = "knowledge_base.create"
 ACTION_KB_UPDATE = "knowledge_base.update"
 ACTION_KB_DELETE = "knowledge_base.delete"
+ACTION_EXERCISE_CREATE = "exercise.create"
+ACTION_EXERCISE_UPDATE = "exercise.update"
+ACTION_EXERCISE_DELETE = "exercise.delete"
 
 SENSITIVE_KEYS = {
     "password",

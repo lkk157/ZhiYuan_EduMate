@@ -26,6 +26,7 @@ const recentMaterials = ref([])
 const actions = [
   { title: '创建课程', text: '搭建章节与知识点，提交管理员审核', path: '/teacher/courses', icon: 'Plus' },
   { title: '上传资料', text: '上传课件，审核通过后自动建立 RAG 索引', path: '/teacher/materials', icon: 'UploadFilled' },
+  { title: '题库管理', text: '按课程维护习题，支持自动判分与解析', path: '/teacher/exercises', icon: 'EditPen' },
 ]
 
 const stats = computed(() => [
@@ -296,7 +297,7 @@ onMounted(load)
 
 .action-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
 }
 

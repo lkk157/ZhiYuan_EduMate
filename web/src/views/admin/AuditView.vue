@@ -35,6 +35,9 @@ const ACTION_LABELS = {
   'knowledge_base.create': '创建知识库',
   'knowledge_base.update': '更新知识库',
   'knowledge_base.delete': '删除知识库',
+  'exercise.create': '创建习题',
+  'exercise.update': '更新习题',
+  'exercise.delete': '删除习题',
 }
 
 const actionOptions = Object.entries(ACTION_LABELS).map(([value, label]) => ({

@@ -69,8 +69,9 @@ const routes = [
       },
       {
         path: 'practice',
-        component: () => import('@/views/PlaceholderView.vue'),
-        meta: { title: '习题练习', description: '习题与答题功能正在开发中，敬请期待。' },
+        name: 'student-practice',
+        component: () => import('@/views/student/PracticeView.vue'),
+        meta: { title: '习题练习' },
       },
     ],
   },
@@ -99,6 +100,12 @@ const routes = [
         path: 'materials',
         component: () => import('@/views/teacher/MaterialsView.vue'),
         meta: { title: '资料上传' },
+      },
+      {
+        path: 'exercises',
+        name: 'teacher-exercises',
+        component: () => import('@/views/teacher/ExercisesView.vue'),
+        meta: { title: '题库管理' },
       },
       {
         path: 'analytics',

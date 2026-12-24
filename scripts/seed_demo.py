@@ -36,6 +36,7 @@ from app.db.models.course import (  # noqa: E402
     CourseEnrollment,
     Knowledge,
 )
+from app.db.models.exercise import Exercise  # noqa: E402
 from app.db.models.knowledge_base import KB_STATUS_ACTIVE, KnowledgeBase  # noqa: E402
 from app.db.models.material import (  # noqa: E402
     INDEX_STATUS_INDEXED,
@@ -128,6 +129,144 @@ ENROLLMENTS = (
 PERSONAL_LIBRARIES = (
     ("student", "算法学习笔记", "数据结构与算法基础.docx"),
     ("student2", "Python 练习笔记", "Python程序设计基础.docx"),
+)
+
+# (course title, chapter title, knowledge name, type, stem, options,
+#  correct_answer, keywords, analysis, difficulty)
+DEMO_EXERCISES = (
+    (
+        "人工智能基础入门",
+        "第一章 机器学习概述",
+        "监督学习",
+        "single",
+        "下列哪一项最符合监督学习的定义？",
+        (
+            ("A", "使用带标签的数据训练模型"),
+            ("B", "对无标签数据进行聚类"),
+            ("C", "通过奖励信号训练智能体"),
+            ("D", "随机生成训练样本"),
+        ),
+        "A",
+        (),
+        "监督学习依赖带标签的训练样本学习输入到输出的映射。",
+        2,
+    ),
+    (
+        "人工智能基础入门",
+        "第一章 机器学习概述",
+        "监督学习",
+        "multiple",
+        "以下哪些任务属于监督学习？",
+        (
+            ("A", "垃圾邮件分类"),
+            ("B", "用户分群聚类"),
+            ("C", "房价预测"),
+            ("D", "图像降噪自编码"),
+        ),
+        ("A", "C"),
+        (),
+        "分类与回归属于监督学习，聚类与自编码器属于无监督学习。",
+        3,
+    ),
+    (
+        "人工智能基础入门",
+        "第二章 模型评估",
+        "过拟合与欠拟合",
+        "judge",
+        "模型在训练集上表现很好、在测试集上明显变差，说明出现了过拟合。",
+        (),
+        "true",
+        (),
+        "训练集与测试集表现差距过大是过拟合的典型特征。",
+        1,
+    ),
+    (
+        "人工智能基础入门",
+        "第二章 模型评估",
+        "交叉验证",
+        "short",
+        "简述交叉验证的作用与基本做法。",
+        (),
+        "将数据划分为多份，轮流用其中一份验证、其余训练，最终取平均结果，用于更稳定地评估模型泛化能力。",
+        ("划分", "平均", "泛化"),
+        "交叉验证通过多次划分与平均降低单次划分带来的评估波动。",
+        4,
+    ),
+    (
+        "数据结构与算法",
+        "第一章 线性表",
+        "单链表",
+        "single",
+        "在单链表中查找第 i 个元素的时间复杂度是？",
+        (
+            ("A", "O(1)"),
+            ("B", "O(log n)"),
+            ("C", "O(n)"),
+            ("D", "O(n^2)"),
+        ),
+        "C",
+        (),
+        "单链表不支持随机访问，需要从头结点依次遍历。",
+        2,
+    ),
+    (
+        "数据结构与算法",
+        "第二章 树与图",
+        "二叉树",
+        "multiple",
+        "关于二叉树，以下说法正确的有？",
+        (
+            ("A", "每个结点最多有两个子结点"),
+            ("B", "前序遍历顺序是根左右"),
+            ("C", "叶子结点一定没有左右孩子"),
+            ("D", "二叉树一定是满二叉树"),
+        ),
+        ("A", "B", "C"),
+        (),
+        "二叉树的每个结点最多两个子结点；前序遍历为根左右；叶子结点无孩子；但不一定满。",
+        3,
+    ),
+    (
+        "数据结构与算法",
+        "第二章 树与图",
+        "图的遍历",
+        "judge",
+        "深度优先遍历通常借助队列实现。",
+        (),
+        "false",
+        (),
+        "深度优先遍历通常借助栈或递归实现，广度优先遍历借助队列。",
+        2,
+    ),
+    (
+        "Python 程序设计入门",
+        "第一章 基础语法",
+        "变量与数据类型",
+        "single",
+        "在 Python 中，表达式 type(3 / 2) 的结果是？",
+        (
+            ("A", "int"),
+            ("B", "float"),
+            ("C", "str"),
+            ("D", "bool"),
+        ),
+        "B",
+        (),
+        "Python 3 中除法 / 始终返回浮点数。",
+        1,
+    ),
+    (
+        "Python 程序设计入门",
+        "第二章 函数与模块",
+        "函数定义",
+        "short",
+        "简述 Python 函数的 return 与 print 的区别。",
+        (),
+        "return 把结果返回给调用者并结束函数，print 只是向控制台输出，不返回值。",
+        ("返回", "输出"),
+        "return 用于返回值，print 仅用于输出展示。",
+        2,
+    ),
 )
 
 
@@ -369,12 +508,65 @@ async def ensure_personal_material(
     return material
 
 
+async def ensure_exercise(
+    session,
+    *,
+    course: Course,
+    chapter: Chapter,
+    knowledge: Knowledge,
+    teacher: User,
+    exercise_type: str,
+    stem: str,
+    options,
+    correct_answer,
+    keywords,
+    analysis: str,
+    difficulty: int,
+) -> Exercise:
+    exercise = await session.scalar(
+        select(Exercise).where(Exercise.course_id == course.id, Exercise.stem == stem)
+    )
+    if exercise is not None and not exercise.is_deleted:
+        return exercise
+
+    payload_options = [{"key": key, "text": text} for key, text in options] if options else None
+    payload_answer = list(correct_answer) if exercise_type == "multiple" else correct_answer
+    payload_keywords = list(keywords) if keywords else None
+    if exercise is None:
+        exercise = Exercise(
+            course_id=course.id,
+            chapter_id=chapter.id,
+            knowledge_id=knowledge.id,
+            created_by_id=teacher.id,
+            type=exercise_type,
+            stem=stem,
+            options_json=payload_options,
+            correct_answer_json=payload_answer,
+            keywords_json=payload_keywords,
+            analysis=analysis,
+            difficulty=difficulty,
+        )
+        session.add(exercise)
+    else:
+        exercise.chapter_id = chapter.id
+        exercise.knowledge_id = knowledge.id
+        exercise.options_json = payload_options
+        exercise.correct_answer_json = payload_answer
+        exercise.keywords_json = payload_keywords
+        exercise.analysis = analysis
+        exercise.difficulty = difficulty
+        exercise.is_deleted = False
+    await session.flush()
+    return exercise
+
+
 async def seed_demo(*, reset_passwords: bool = False, with_rag: bool = False) -> int:
     settings = get_settings()
     password = settings.seed_demo_password
     await seed_rbac(reset_passwords=reset_passwords)
 
     material_ids: list[int] = []
+    exercise_ids: list[int] = []
     async with AsyncSessionLocal() as session:
         roles = {role.name: role for role in (await session.scalars(select(Role))).all()}
         users: dict[str, User] = {}
@@ -419,6 +611,45 @@ async def seed_demo(*, reset_passwords: bool = False, with_rag: bool = False) ->
                     sample_name=sample_name,
                 )
                 material_ids.append(material.id)
+
+            for spec_exercise in DEMO_EXERCISES:
+                (
+                    exercise_course,
+                    chapter_title,
+                    knowledge_name,
+                    exercise_type,
+                    stem,
+                    options,
+                    correct_answer,
+                    keywords,
+                    analysis,
+                    difficulty,
+                ) = spec_exercise
+                if exercise_course != spec.title:
+                    continue
+                chapter = chapters[chapter_title]
+                knowledge = await session.scalar(
+                    select(Knowledge).where(
+                        Knowledge.chapter_id == chapter.id,
+                        Knowledge.name == knowledge_name,
+                    )
+                )
+                assert knowledge is not None
+                exercise = await ensure_exercise(
+                    session,
+                    course=course,
+                    chapter=chapter,
+                    knowledge=knowledge,
+                    teacher=users[spec.teacher],
+                    exercise_type=exercise_type,
+                    stem=stem,
+                    options=options,
+                    correct_answer=correct_answer,
+                    keywords=keywords,
+                    analysis=analysis,
+                    difficulty=difficulty,
+                )
+                exercise_ids.append(exercise.id)
             courses[spec.title] = course
 
         for username, course_title in ENROLLMENTS:
@@ -451,6 +682,7 @@ async def seed_demo(*, reset_passwords: bool = False, with_rag: bool = False) ->
     print("  personal libraries:")
     for username, material_title, _ in PERSONAL_LIBRARIES:
         print(f"    {username}: {material_title}")
+    print(f"  exercises: {len(exercise_ids)} (单选/多选/判断/简答)")
 
     if not with_rag:
         print("\nRAG indexing skipped (materials stay pending). Use --with-rag to index.")

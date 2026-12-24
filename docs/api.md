@@ -1,4 +1,4 @@
-# EduMate API 参考（阶段一）
+# EduMate API 参考
 
 - 基础地址：`http://127.0.0.1:8001/api/v1`（本地）或 `http://localhost:8080/api/v1`（Docker Web）
 - 交互文档：`/docs`、`/openapi.json`
@@ -120,6 +120,32 @@ JWT 载荷包含 `sub/ver/role/iat/exp`；角色变更或改密会递增 `token_
 | GET | `/home/overview` | 学生首页聚合 |
 
 推荐只使用已选、已发布且 `index_status=indexed` 的课程资料。热门列表使用 Redis 缓存，Redis 故障自动降级。
+
+## 题库与练习
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/exercises` | 教师/管理员题库列表，支持 `course_id/chapter_id/knowledge_id/type/keyword` 与分页 |
+| POST | `/exercises` | 创建习题（单选/多选/判断/简答） |
+| GET | `/exercises/practice` | 学生练习列表（仅已选且已发布课程），支持 `course_id/chapter_id/knowledge_id/type/keyword/only_wrong/only_unanswered`，返回 `summary` |
+| GET | `/exercises/mistakes` | 学生错题本，仅返回已作答且未答对的题目，支持 `course_id` |
+| GET | `/exercises/{id}` | 习题详情；学生未作答时不返回答案与解析 |
+| PUT | `/exercises/{id}` | 更新习题（教师仅限自己的课程） |
+| DELETE | `/exercises/{id}` | 软删除习题，保留历史答题记录 |
+| POST | `/exercises/{id}/submit` | 学生提交答案；每题仅可提交一次，重复提交返回 409 |
+
+题型与判分：
+
+| 题型 | `type` | 答案格式 | 判分规则 |
+|---|---|---|---|
+| 单选 | `single` | 选项标识，如 `"A"` | 选对 100 分，否则 0 分 |
+| 多选 | `multiple` | 选项标识数组，如 `["A","C"]` | 全对 100 分；少选且无错选 50 分；错选 0 分 |
+| 判断 | `judge` | `"true"` / `"false"` | 正确 100 分，否则 0 分 |
+| 简答 | `short` | 文本（≤2000 字） | 按 `keywords` 命中比例计分，≥60 分判为正确；创建时至少 1 个关键词 |
+
+- 选择题 `options` 为 `[{key, text}]`，选项标识为单个大写字母（2-8 个选项，前端编辑器最多 6 个）；简答题 `correct_answer` 为参考答案，`keywords` 为判分关键词数组。
+- 学生练习列表在未作答时不返回 `correct_answer/keywords/analysis`；作答后返回 `my_answer/my_score/is_correct/matched_keywords/submitted_at`。
+- 题库写操作记录审计 `exercise.create` / `exercise.update` / `exercise.delete`。
 
 ## 健康检查
 

@@ -1,6 +1,6 @@
 # EduMate 项目流程（唯一事实源）
 
-> 版本：v1.11（2026-12-24）
+> 版本：v1.12（2026-12-24）
 > 适用：本科毕业设计 · 双服务架构
 > 说明：本文档由批准后的实施计划落库，是项目阶段、产物、测试门禁与验收标准的唯一事实源。
 > 每个小阶段完成后，必须更新本文档的状态、产物、测试结果与提交哈希，并随 Git 提交。
@@ -46,7 +46,7 @@
 | P1.9 | 部署、种子数据与阶段一验收 | 已完成 | `545ad12` · `chore(release): phase 1 deployment, demo data and acceptance docs` |
 | P1.9.1 | 软删除同步 RAG 文档删除 | 已完成 | `20e8d4f` · `feat(material): sync RAG document deletion on soft delete` |
 | P1.10 | 阶段一收尾：前端阶段残留清理与教师首页 | 已完成 | `f006384` · `chore(phase1): clean up stage leftovers and wire teacher home` |
-| P2.1 | 题库与答题 | 待开始 | — |
+| P2.1 | 题库与答题 | 已完成 | 待记录 · `feat(exercise): exercise bank and answering` |
 | P2.2 | 行为采集与掌握度 | 待开始 | — |
 | P2.3 | 个性化推荐 v2 | 待开始 | — |
 | P2.4 | 知识图谱与学习路径 | 待开始 | — |
@@ -298,9 +298,16 @@
 
 ### P2.1 题库与答题
 
-- 教师题库 CRUD（单选/多选/判断/简答）、学生练习/提交/判分/解析/错题；`exercises`、`answer_records`；前端题库管理与答题页。
-- 测试：判分、重复提交、权限、错题筛选。
-- 提交：`feat(exercise): exercise bank and answering`
+- **交付**：
+  - 新表 `exercises`（题干、题型、选项、正确答案、关键词、解析、难度、章节/知识点关联、软删除）与 `answer_records`（学生作答、得分、是否正确，(exercise_id, student_id) 唯一约束）；迁移 `a1b2c3d4e5f6`。
+  - 教师/管理员题库接口：`GET/POST /exercises`、`GET/PUT/DELETE /exercises/{id}`；教师仅管理自己的课程，管理员可查看全部；写操作写入审计 `exercise.create/update/delete`。
+  - 学生练习接口：`GET /exercises/practice`（仅已选且已发布课程，支持课程/章节/知识点/题型/关键字与 `only_wrong`/`only_unanswered`，返回 `summary`）、`GET /exercises/mistakes`、`POST /exercises/{id}/submit`；未作答时不返回答案、关键词与解析。
+  - 自动判分：单选/判断 100 或 0；多选全对 100、少选且无错选 50、错选 0；简答按关键词命中比例计分，≥60 判对并返回命中关键词；每题仅可提交一次，重复提交 409，非法答案 422 不落库。
+  - 前端：教师「题库管理」页（筛选、表格、新建/编辑弹窗、按题型切换选项/答案/关键词、删除确认）；学生「习题练习」页（统计卡、课程/章节/题型筛选、全部/未作答/错题本、四种题型作答控件、提交后展示答案解析与命中关键词）；恢复学生习题练习与教师题库管理导航入口。
+  - 演示数据：`scripts/seed_demo.py` 幂等写入 3 门课程共 9 道示例习题（覆盖四种题型）。
+- **测试**：后端 `pytest -q`：**135 passed, 1 skipped**（新增 28 个：判分单测 15 + 集成 13）；`ruff check app tests`：通过；前端 `npm run test:unit -- --run`：**23 个测试文件 / 45 个测试通过**（新增 `TeacherExercisesView.spec.js`、`StudentPracticeView.spec.js`，更新 `roles.spec.js`）；`npm run build`：成功。
+- **验证**：迁移在临时 SQLite 上验证 upgrade/downgrade，并在本地 MySQL 执行 `alembic upgrade head`；本地 8011 端口启动后端完成真实联调：教师创建四种题型 → 学生练习列表答案隐藏 → 单选 100、重复提交 409、多选少选 50、判断错误 0、简答 67 且命中关键词 → 错题本与筛选正确 → 编辑成功 → 审计记录出现 `exercise.create/update`；演示种子脚本幂等写入 9 道习题。
+- **提交**：`feat(exercise): exercise bank and answering`
 
 ### P2.2 行为采集与掌握度
 
@@ -374,3 +381,4 @@
 | 2026-10-27 | v1.9 | 完成 P1.9 部署与阶段一验收：Dockerfile/Nginx/完整 compose、5 账号/3 课程演示种子、幂等--with-rag 索引、冒烟脚本、API/RAG/演示文档；发布 tag `v0.1.0-phase1` |
 | 2026-10-28 | v1.10 | P1.9.1 软删除同步 RAG：资料/知识库删除调用 RAG DELETE，404 幂等，索引中 409，RAG 失败 502 不落库；清理 `vector_doc_id` 并扩展删除审计；RAG 契约/API/README/CLAUDE 同步更新 |
 | 2026-12-24 | v1.11 | 阶段一收尾（P1.10）：教师首页接入真实课程/资料数据并清理 P1.x/阶段二占位；占位页、路由、角色权限页文案去阶段化；下架未交付导航入口；移除顶栏无效搜索与通知；补教师首页与导航契约单测 |
+| 2026-12-24 | v1.12 | 完成 P2.1 题库与答题：新增 `exercises`、`answer_records` 迁移；教师题库 CRUD 与权限隔离；学生练习、自动判分（单选/多选/判断/简答关键词）、重复提交 409、错题本；教师题库管理页与学生习题练习页；演示种子新增 9 道示例习题 |

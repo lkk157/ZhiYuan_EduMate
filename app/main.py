@@ -12,6 +12,7 @@ from app.api.v1 import (
     admin,
     auth,
     courses,
+    exercises,
     health,
     knowledge_bases,
     materials,
@@ -60,6 +61,7 @@ app.include_router(health.router, prefix=f"{settings.api_prefix}/health")
 app.include_router(auth.router, prefix=settings.api_prefix)
 app.include_router(admin.router, prefix=settings.api_prefix)
 app.include_router(courses.router, prefix=settings.api_prefix)
+app.include_router(exercises.router, prefix=settings.api_prefix)
 app.include_router(materials.router, prefix=settings.api_prefix)
 app.include_router(knowledge_bases.router, prefix=settings.api_prefix)
 app.include_router(qa.router, prefix=settings.api_prefix)
