@@ -16,6 +16,12 @@ export function updateCourse(courseId, payload) {
   return http.put(`/courses/${courseId}`, payload)
 }
 
+export function deleteCourse(courseId, confirm = false) {
+  return http.delete(`/courses/${courseId}`, {
+    params: confirm ? { confirm: true } : undefined,
+  })
+}
+
 export function submitCourse(courseId) {
   return http.post(`/courses/${courseId}/submit`)
 }

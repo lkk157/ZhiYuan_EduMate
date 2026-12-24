@@ -10,7 +10,7 @@ PERMISSION_CATALOG: dict[str, tuple[str, str]] = {
     "course:review": ("课程审核", "审核教师提交的课程"),
     "material:review": ("资料审核", "审核课程资料并触发索引"),
     "audit:view": ("审计日志查看", "查看系统关键操作日志"),
-    "course:create": ("课程创建", "创建与编辑自己的课程"),
+    "course:create": ("课程管理", "创建、编辑与删除自己的课程"),
     "material:upload": ("资料上传", "上传课程资料"),
     "qa:ask": ("AI 问答", "使用课程知识库进行带引用问答"),
     "analytics:view": ("学情分析", "查看课程学情看板"),

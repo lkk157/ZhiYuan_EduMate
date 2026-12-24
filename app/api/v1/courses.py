@@ -29,6 +29,7 @@ from app.schemas.course import (
 from app.schemas.review import BatchReviewRequest
 from app.services import course_service
 from app.services.audit_service import client_ip
+from app.services.rag_client import RagClient, get_rag_client
 
 router = APIRouter(prefix="/courses", tags=["courses"])
 
@@ -171,6 +172,27 @@ async def update_course(
         ip=client_ip(request),
     )
     return success(course_out(updated, include_invite=True, detail=True), "课程信息已更新")
+
+
+@router.delete("/{course_id}")
+async def delete_course(
+    course_id: int,
+    request: Request,
+    confirm: bool = Query(False, description="课程已有学生加入时必须显式确认为 true"),
+    user: User = Depends(require_permission("course:create")),
+    db: AsyncSession = Depends(get_db),
+    rag_client: RagClient = Depends(get_rag_client),
+) -> dict:
+    course = await course_service.get_accessible_course(db, user, course_id, for_management=True)
+    result = await course_service.delete_course(
+        db,
+        user,
+        course,
+        rag_client=rag_client,
+        confirm=confirm,
+        ip=client_ip(request),
+    )
+    return success(result, "课程已删除")
 
 
 @router.post("/{course_id}/submit")

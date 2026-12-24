@@ -16,6 +16,7 @@ const ACTION_LABELS = {
   'user.password.reset': '重置密码',
   'course.create': '创建课程',
   'course.update': '更新课程',
+  'course.delete': '删除课程',
   'course.submit': '提交课程审核',
   'course.approve': '课程审核通过',
   'course.auto_approve': '课程自动审核通过',

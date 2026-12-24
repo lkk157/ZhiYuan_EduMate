@@ -15,6 +15,7 @@ from app.core.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    RagError,
     ServiceUnavailableError,
     ValidationError,
 )
@@ -33,11 +34,19 @@ from app.db.models.course import (
     CourseEnrollment,
     Knowledge,
 )
+from app.db.models.exercise import AnswerRecord, Exercise
+from app.db.models.material import (
+    INDEX_STATUS_INDEXING,
+    MATERIAL_STATUS_DELETED,
+    Material,
+)
 from app.db.models.rbac import ROLE_ADMIN, ROLE_STUDENT, ROLE_TEACHER, User
+from app.services import material_service
 from app.services.audit_service import (
     ACTION_COURSE_APPROVE,
     ACTION_COURSE_AUTO_APPROVE,
     ACTION_COURSE_CREATE,
+    ACTION_COURSE_DELETE,
     ACTION_COURSE_INVITE_ROTATE,
     ACTION_COURSE_INVITE_TOGGLE,
     ACTION_COURSE_JOIN,
@@ -48,6 +57,7 @@ from app.services.audit_service import (
     ACTION_COURSE_UPDATE,
     record_audit,
 )
+from app.services.rag_client import RagClient
 
 logger = logging.getLogger(__name__)
 
@@ -253,6 +263,113 @@ async def update_course(
         )
     await db.commit()
     return course
+
+
+async def delete_course(
+    db: AsyncSession,
+    actor: User,
+    course: Course,
+    *,
+    rag_client: RagClient,
+    confirm: bool = False,
+    ip: str | None = None,
+) -> dict[str, Any]:
+    """Permanently remove a course and everything attached to it.
+
+    Pending courses are locked for review. Published courses with enrolled
+    students require an explicit ``confirm`` because their enrollment and
+    answer history is removed as well. Indexed materials have their RAG
+    vectors deleted first, following the same all-or-nothing rule as material
+    deletion: if RAG is unreachable the course stays untouched.
+    """
+    if course.status == COURSE_STATUS_PENDING:
+        raise ConflictError("课程正在审核中，无法删除")
+
+    student_count = len(course.enrollments)
+    if student_count > 0 and not confirm:
+        raise ConflictError(
+            f"课程已有 {student_count} 名学生加入，删除会同时清除其选课与答题记录，请确认后再删除"
+        )
+
+    materials = list(await db.scalars(select(Material).where(Material.course_id == course.id)))
+    if any(
+        material.status != MATERIAL_STATUS_DELETED
+        and material.index_status == INDEX_STATUS_INDEXING
+        for material in materials
+    ):
+        raise ConflictError("课程有资料正在索引中，请稍后再删除")
+
+    title = course.title
+    status = course.status
+    course_id = course.id
+    chapter_count = len(course.chapters)
+    knowledge_count = sum(len(chapter.knowledges) for chapter in course.chapters)
+    exercise_count = int(
+        await db.scalar(select(func.count(Exercise.id)).where(Exercise.course_id == course_id)) or 0
+    )
+    answer_count = int(
+        await db.scalar(
+            select(func.count(AnswerRecord.id)).where(AnswerRecord.course_id == course_id)
+        )
+        or 0
+    )
+
+    rag_vectors_deleted = 0
+    try:
+        for material in materials:
+            if material.status == MATERIAL_STATUS_DELETED and not material.vector_doc_id:
+                continue
+            if await material_service.delete_material_rag_document(material, rag_client):
+                rag_vectors_deleted += 1
+    except RagError:
+        await db.rollback()
+        raise
+
+    file_paths = [material.file_path for material in materials if material.file_path]
+
+    await db.delete(course)
+    await record_audit(
+        db,
+        action=ACTION_COURSE_DELETE,
+        actor=actor,
+        target_type="course",
+        target_id=course_id,
+        detail={
+            "title": title,
+            "status": status,
+            "chapter_count": chapter_count,
+            "knowledge_count": knowledge_count,
+            "material_count": len(materials),
+            "exercise_count": exercise_count,
+            "answer_count": answer_count,
+            "student_count": student_count,
+            "rag_vectors_deleted": rag_vectors_deleted,
+        },
+        ip=ip,
+    )
+    await db.commit()
+
+    upload_root = get_settings().upload_path
+    for relative_path in file_paths:
+        try:
+            (upload_root / relative_path).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("failed to remove material file after course delete: %s", relative_path)
+
+    return {
+        "deleted": True,
+        "course_id": course_id,
+        "title": title,
+        "removed": {
+            "chapters": chapter_count,
+            "knowledges": knowledge_count,
+            "materials": len(materials),
+            "exercises": exercise_count,
+            "answer_records": answer_count,
+            "students": student_count,
+            "rag_vectors": rag_vectors_deleted,
+        },
+    }
 
 
 async def submit_course(

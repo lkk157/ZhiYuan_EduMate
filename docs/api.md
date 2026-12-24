@@ -56,6 +56,7 @@ JWT 载荷包含 `sub/ver/role/iat/exp`；角色变更或改密会递增 `token_
 | POST | `/courses` | 教师创建课程 |
 | GET | `/courses/{id}` | 课程详情（含章节/知识点） |
 | PUT | `/courses/{id}` | 编辑课程（草稿/驳回/已发布） |
+| DELETE | `/courses/{id}` | 永久删除课程；支持 `?confirm=true`（已有学生加入时必须传）；返回清除数量统计 |
 | POST | `/courses/{id}/submit` | 提交审核；符合规则时自动发布 |
 | POST | `/courses/{id}/review` | 管理员通过/驳回 |
 | POST | `/courses/batch/review` | 批量通过/驳回 |
@@ -70,6 +71,13 @@ JWT 载荷包含 `sub/ver/role/iat/exp`；角色变更或改密会递增 `token_
 | PUT | `/courses/{id}/invite` | 启停邀请码 |
 
 学生只能访问已选且 `approved` 的课程；教师只能管理自己的课程。
+
+删除课程规则：
+- 待审核（`pending`）课程锁定，返回 `409`；有资料处于 `indexing` 时返回 `409`。
+- 课程已有学生加入（`student_count > 0`）时需传 `confirm=true`，否则返回 `409`。
+- 删除会级联清除章节、知识点、选课、资料（含 `material_views`、上传文件与对应 RAG 向量）、习题与答题记录；`qa_records` 保留并将 `course_id` 置空。
+- 已索引资料会先调用 RAG 删除接口；RAG 不可用时返回 `502`，课程与本地数据保持不变，恢复后可重试；该删除不可恢复。
+- 成功返回 `removed` 统计（章节、知识点、资料、习题、答题记录、学生、RAG 向量数），并写入审计 `course.delete`。
 
 ## 课程资料
 

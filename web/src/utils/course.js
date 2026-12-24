@@ -29,3 +29,7 @@ export function canEditCourse(status) {
 export function canSubmitCourse(status) {
   return status === 'draft' || status === 'rejected'
 }
+
+export function canDeleteCourse(status) {
+  return status !== 'pending'
+}

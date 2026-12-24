@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Collection,
+  Delete,
   EditPen,
   Plus,
   Promotion,
@@ -13,12 +14,14 @@ import {
 
 import {
   createCourse,
+  deleteCourse,
   listCourses,
   submitCourse,
   updateCourse,
 } from '@/api/course'
 import {
   COURSE_STATUS_META,
+  canDeleteCourse,
   canEditCourse,
   canSubmitCourse,
   courseStatusLabel,
@@ -38,6 +41,7 @@ const statusFilter = ref('')
 const dialogVisible = ref(false)
 const dialogMode = ref('create')
 const saving = ref(false)
+const deletingId = ref(null)
 const formRef = ref()
 const editing = ref(null)
 const form = reactive({ title: '', description: '' })
@@ -141,6 +145,52 @@ async function submitForReview(course) {
   }
 }
 
+async function removeCourse(course) {
+  const enrolled = course.student_count > 0
+  try {
+    if (enrolled) {
+      await ElMessageBox.prompt(
+        `课程「${course.title}」已有 ${course.student_count} 名学生加入，删除会同时清除他们的选课与答题记录。请输入课程名称确认删除。`,
+        '删除课程',
+        {
+          type: 'warning',
+          confirmButtonText: '确认删除',
+          confirmButtonClass: 'el-button--danger',
+          cancelButtonText: '取消',
+          inputPlaceholder: course.title,
+          inputValidator: (value) => (value || '').trim() === course.title || '课程名称不一致',
+        },
+      )
+    } else {
+      await ElMessageBox.confirm(
+        `确定删除课程「${course.title}」吗？删除后，章节、知识点、资料、习题与答题记录将一并清除，且不可恢复。`,
+        '删除课程',
+        {
+          type: 'warning',
+          confirmButtonText: '删除',
+          confirmButtonClass: 'el-button--danger',
+          cancelButtonText: '取消',
+        },
+      )
+    }
+  } catch {
+    return
+  }
+  deletingId.value = course.id
+  try {
+    await deleteCourse(course.id, enrolled)
+    ElMessage.success('课程已删除')
+    if (courses.value.length === 1 && page.value > 1) {
+      page.value -= 1
+    }
+    await load()
+  } catch (error) {
+    ElMessage.error(error?.message || '删除课程失败')
+  } finally {
+    deletingId.value = null
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -226,6 +276,16 @@ onMounted(load)
               @click="submitForReview(course)"
             >
               提交审核
+            </el-button>
+            <el-button
+              v-if="canDeleteCourse(course.status)"
+              type="danger"
+              plain
+              :icon="Delete"
+              :loading="deletingId === course.id"
+              @click="removeCourse(course)"
+            >
+              删除
             </el-button>
           </div>
         </div>
