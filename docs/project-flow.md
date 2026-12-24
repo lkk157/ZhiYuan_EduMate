@@ -50,7 +50,7 @@
 | P2.1.1 | 题库按课程分类与 Word 导入（本地模型辅助） | 已完成 | `309aa5c` · `feat(exercise): course-based bank, word import and local LLM assistance` |
 | P2.1.2 | 教师课程管理删除课程 | 已完成 | `6c7d64b` · `feat(course): delete course with cascade cleanup and RAG sync` |
 | P2.2 | 行为采集与掌握度 | 已完成 | `11819cd` · `feat(mastery): learning events and knowledge mastery` |
-| P2.3 | 个性化推荐 v2 | 已完成 | 待记录 · `feat(recommend): personalized recall, ranking and explanations` |
+| P2.3 | 个性化推荐 v2 | 已完成 | `c04e3f8` · `feat(recommend): personalized recall, ranking and explanations` |
 | P2.4 | 知识图谱与学习路径 | 待开始 | — |
 | P2.5 | 教师学情看板 | 待开始 | — |
 | P2.6 | 管理员高级治理 | 待开始 | — |
@@ -360,7 +360,7 @@
   - 前端：学生首页「为你推荐」新增「个性化推荐」列表（渠道标签、课程/知识库、理由、推荐度分数），支持点击记录 `click`、「有用」与「不感兴趣」（移出当前列表并后续排除）；原有热门与同章节/相似分组保留。
 - **测试**：后端 `pytest`：**189 passed, 1 skipped**（新增 `tests/unit/test_recommend_ranker.py` 8 个分桶/合并/排序/多样性/新鲜度/标签单测与 `tests/integration/test_recommend_v2.py` 5 个集成测试：薄弱召回与日志、A/B 渠道差异、反馈排除与记录、冷启动与学完排除、首页个性化透出）；`ruff check` / `ruff format --check`：通过；前端 `npm run test:unit -- --run`：**26 个测试文件 / 61 个测试通过**（更新 `StudentHomeView.spec.js` 覆盖个性化列表、点击/有用/不感兴趣反馈）；`npm run build`：成功。
 - **验证**：迁移在临时 SQLite 验证 upgrade/downgrade（`recommend_logs` 表与 8 个索引创建/删除正常）；本地 MySQL `alembic upgrade head` 到 `c4d5e6f7a8b9`；同步代码至 `edumate-api` 容器并重建镜像，`edumate-web` 更新前端产物；真实 HTTP 冒烟（8080 API）：学生答错知识点习题变薄弱 → B 组返回 `weak_knowledge` 置顶并写入日志；A 组不含薄弱/个人渠道；个人资料可被 B 组召回；点击/有用/不感兴趣反馈生效且不感兴趣后不再推荐；已学完资料被排除；新学生冷启动返回空列表；教师调用反馈返回 403。
-- **提交**：`feat(recommend): personalized recall, ranking and explanations`
+- **提交**：`c04e3f8` · `feat(recommend): personalized recall, ranking and explanations`
 
 ### P2.4 知识图谱与学习路径
 
