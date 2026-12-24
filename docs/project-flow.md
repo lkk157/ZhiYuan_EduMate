@@ -1,6 +1,6 @@
 # EduMate 项目流程（唯一事实源）
 
-> 版本：v1.12（2026-12-24）
+> 版本：v1.13（2026-12-24）
 > 适用：本科毕业设计 · 双服务架构
 > 说明：本文档由批准后的实施计划落库，是项目阶段、产物、测试门禁与验收标准的唯一事实源。
 > 每个小阶段完成后，必须更新本文档的状态、产物、测试结果与提交哈希，并随 Git 提交。
@@ -47,6 +47,7 @@
 | P1.9.1 | 软删除同步 RAG 文档删除 | 已完成 | `20e8d4f` · `feat(material): sync RAG document deletion on soft delete` |
 | P1.10 | 阶段一收尾：前端阶段残留清理与教师首页 | 已完成 | `f006384` · `chore(phase1): clean up stage leftovers and wire teacher home` |
 | P2.1 | 题库与答题 | 已完成 | `eec5752` · `feat(exercise): exercise bank and answering` |
+| P2.1.1 | 题库按课程分类与 Word 导入（本地模型辅助） | 已完成 | 待记录 · `feat(exercise): course-based bank, word import and local LLM assistance` |
 | P2.2 | 行为采集与掌握度 | 待开始 | — |
 | P2.3 | 个性化推荐 v2 | 待开始 | — |
 | P2.4 | 知识图谱与学习路径 | 待开始 | — |
@@ -309,6 +310,20 @@
 - **验证**：迁移在临时 SQLite 上验证 upgrade/downgrade，并在本地 MySQL 执行 `alembic upgrade head`；本地 8011 端口启动后端完成真实联调：教师创建四种题型 → 学生练习列表答案隐藏 → 单选 100、重复提交 409、多选少选 50、判断错误 0、简答 67 且命中关键词 → 错题本与筛选正确 → 编辑成功 → 审计记录出现 `exercise.create/update`；演示种子脚本幂等写入 9 道习题。
 - **提交**：`feat(exercise): exercise bank and answering`
 
+### P2.1.1 题库按课程分类与 Word 导入（本地模型辅助）
+
+- **背景**：题库扁平列表不便于按课程管理；学生端需要先进入课程再练习；简答题没有关键词时也应能正常导入与判分，可接入本地 Ollama 辅助。
+- **交付**：
+  - 新增课程总览接口：`GET /exercises/courses`（教师自己创建的课程，管理员全部；各题型数量与最近更新时间）、`GET /exercises/practice/courses`（学生已加入且已发布课程的题量/已作答/答对/错题）。
+  - Word 导入：仅 `.docx`（≤5MB、≤200 题）；`GET /exercises/import/template` 下载模板、`POST /exercises/import/preview` 解析预览（不落库）、`POST /exercises/import` 确认导入；解析器 `app/services/exercise_docx.py` 支持编号/选项/答案/解析/难度/关键词与题型标记，省略标记时自动推断题型；重复题干跳过、错误题逐题反馈不阻断其余导入；模板示例文件 `samples/题库导入模板.docx`；导入写审计 `exercise.import`。
+  - 简答题关键词可留空（手动创建与导入均不强制）；无关键词时导入阶段调用本地 Ollama 生成关键词（`keywords_source=llm`），模型不可用仍可导入（`none`）。
+  - 本地 Ollama 客户端 `app/services/llm_client.py`：`OLLAMA_BASE_URL/OLLAMA_MODEL/OLLAMA_TIMEOUT_SECONDS/OLLAMA_ENABLED`（Docker 默认 `host.docker.internal:11434`），超时/失败静默降级；无关键词简答作答时优先模型语义判分，失败回退参考答案相似度（忽略空白与标点）；提交响应新增 `grading_source`（`exact/keyword/llm/similarity`）与 `grading_feedback`。
+  - 前端重构：学生 `/student/practice` 课程类目页 → `/student/practice/:courseId` 课程练习；教师 `/teacher/exercises` 课程类目页 → `/teacher/exercises/:courseId` 课程题库；题库页新增「下载导入模板」「导入 Word 题库」（上传 → 解析预览可导入/重复/需修正 → 确认导入 → 结果汇总）；学生作答后的题目保留原题选项，标注“我的选择 / 正确答案”并区分正确/错误样式。
+  - Vite 代理目标支持 `VITE_API_PROXY_TARGET` 环境变量（默认 `http://127.0.0.1:8001`），便于绕开本机端口冲突。
+- **测试**：后端 `pytest`：**162 passed, 1 skipped**（新增 Word 解析单测、LLM 响应解析单测、导入/预览/权限/重复/总览/无关键词判分集成测试）；`ruff check` / `ruff format --check`：通过；前端 `npm run test:unit -- --run`：**25 个测试文件 / 51 个测试通过**（新增课程类目页、导入预览/确认、作答后选项保留等用例）；`npm run build`：成功。
+- **验证**：容器 HTTP 接口真实联调——5 题 Word 文档预览/导入（含 1 道无关键词简答由本地 Ollama 提取关键词 `['带标签数据','输入到输出映射','无标签数据','发现结构']`），重复导入跳过 5；手动创建无关键词简答由 Ollama 判分 95 分并返回评分理由（1.0 秒）；学生练习/错题/概览统计、教师课程题库计数同步正确；测试题已软删除。
+- **提交**：`feat(exercise): course-based bank, word import and local LLM assistance`
+
 ### P2.2 行为采集与掌握度
 
 - `learning_events`（浏览/答题/问答/完成）、`knowledge_mastery`；规则 + 简化 BKT；冷启动默认值；掌握度查询与学生页面。
@@ -382,3 +397,4 @@
 | 2026-10-28 | v1.10 | P1.9.1 软删除同步 RAG：资料/知识库删除调用 RAG DELETE，404 幂等，索引中 409，RAG 失败 502 不落库；清理 `vector_doc_id` 并扩展删除审计；RAG 契约/API/README/CLAUDE 同步更新 |
 | 2026-12-24 | v1.11 | 阶段一收尾（P1.10）：教师首页接入真实课程/资料数据并清理 P1.x/阶段二占位；占位页、路由、角色权限页文案去阶段化；下架未交付导航入口；移除顶栏无效搜索与通知；补教师首页与导航契约单测 |
 | 2026-12-24 | v1.12 | 完成 P2.1 题库与答题：新增 `exercises`、`answer_records` 迁移；教师题库 CRUD 与权限隔离；学生练习、自动判分（单选/多选/判断/简答关键词）、重复提交 409、错题本；教师题库管理页与学生习题练习页；演示种子新增 9 道示例习题 |
+| 2026-12-24 | v1.13 | P2.1.1 题库增强：学生/教师按课程类目进入；新增课程总览接口；Word（.docx）题库导入（模板下载、解析预览、确认导入、重复跳过、逐题错误、审计 `exercise.import`）；简答关键词可空；接入本地 Ollama 辅助关键词提取与语义判分（不可用自动降级相似度）；作答后保留原题选项并标注我的选择/正确答案；Vite 代理支持 `VITE_API_PROXY_TARGET` |

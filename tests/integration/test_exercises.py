@@ -326,8 +326,7 @@ async def test_exercise_validation_and_permissions(client, seeded):
         ),
         multiple_payload(context, correct_answer="A"),
         judge_payload(context, correct_answer="yes"),
-        short_payload(context, keywords=None),
-        short_payload(context, keywords=["", "  "]),
+        short_payload(context, keywords=[str(index) for index in range(21)]),
         single_payload(context, knowledge_id=context["knowledge_id"], chapter_id=None),
         single_payload(context, difficulty=6),
     ]
@@ -736,3 +735,48 @@ async def test_practice_scope_soft_delete_and_failure_paths(client, seeded):
     assert valid.status_code == 200
     assert valid.json()["data"]["my_score"] == 100
     assert valid.json()["data"]["is_correct"] is True
+
+
+@pytest.mark.asyncio
+async def test_short_answer_without_keywords_can_be_created_and_graded(client, seeded):
+    context = await create_teacher_context(client, seeded)
+    created = await client.post(
+        f"{API}/exercises",
+        headers=context["teacher"],
+        json=short_payload(context, keywords=None),
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()["data"]
+    assert data["keywords"] == []
+    exercise_id = data["id"]
+
+    # No LLM in tests: falls back to reference similarity.
+    exact = await client.post(
+        f"{API}/exercises/{exercise_id}/submit",
+        headers=context["student"],
+        json={"answer": "使用带标签数据训练模型并评估效果"},
+    )
+    assert exact.status_code == 200, exact.text
+    exact_data = exact.json()["data"]
+    assert exact_data["my_score"] == 100
+    assert exact_data["is_correct"] is True
+    assert exact_data["grading_source"] == "similarity"
+    assert exact_data["matched_keywords"] == []
+
+    # A second (unanswered) exercise receives a loosely related answer.
+    second = await client.post(
+        f"{API}/exercises",
+        headers=context["teacher"],
+        json=short_payload(context, stem="简述监督学习的评估方法。", keywords=None),
+    )
+    second_id = second.json()["data"]["id"]
+    partial = await client.post(
+        f"{API}/exercises/{second_id}/submit",
+        headers=context["student"],
+        json={"answer": "用带标签数据训练模型"},
+    )
+    assert partial.status_code == 200
+    partial_data = partial.json()["data"]
+    assert 0 <= partial_data["my_score"] <= 100
+    assert partial_data["grading_source"] == "similarity"
+    assert partial_data["is_correct"] == (partial_data["my_score"] >= 60)

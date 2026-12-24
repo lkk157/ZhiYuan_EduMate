@@ -118,10 +118,14 @@ def student_result_out(
     exercise: Exercise,
     record: AnswerRecord,
     matched_keywords: list[str] | None = None,
+    grading_extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return exercise_out(
+    payload = exercise_out(
         exercise,
         include_answer=True,
         record=record,
         matched_keywords=matched_keywords,
     )
+    if grading_extra:
+        payload.update(grading_extra)
+    return payload

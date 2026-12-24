@@ -34,6 +34,9 @@
 - 自动审核规则：课程简介非空且至少 1 章节/1 知识点；资料关联章节且为 PDF/DOCX/PPTX；其余进入人工待审核队列。`AUTO_REVIEW_ENABLED` 控制。
 - 已发布课程允许教师继续维护章节、知识点和资料章节映射，修改即时生效；不允许重复提交审核。
 - 资料在线预览使用 `GET /materials/{id}/preview`（inline、不计下载）；前端 PDF/图片原生预览，DOCX/PPTX 使用按需加载的前端解析库。
+- 题库导入仅支持 `.docx`（≤5MB、≤200 题）：解析器 `app/services/exercise_docx.py`，逐题校验、题干去重跳过、错误题不阻断其余导入；简答题关键词可空；导入写审计 `exercise.import`。
+- 本地 Ollama 仅作辅助：`OLLAMA_BASE_URL/OLLAMA_MODEL/OLLAMA_TIMEOUT_SECONDS/OLLAMA_ENABLED`；模型不可用必须静默降级。导入时缺关键词的简答题尝试由模型提取关键词；作答时无关键词的简答题优先模型语义判分，失败回退参考答案相似度。提交响应返回 `grading_source`（`exact/keyword/llm/similarity`）与 `grading_feedback`。
+- 学生/教师题库入口为课程类目页：`/student/practice` → `/student/practice/:courseId`、`/teacher/exercises` → `/teacher/exercises/:courseId`。
 - Docker 部署：`deploy/Dockerfile.api`、`deploy/Dockerfile.web`、`deploy/nginx.conf`、`docker-compose.yml`；上传文件使用 `uploads_data` 卷。
 
 ## 常用命令

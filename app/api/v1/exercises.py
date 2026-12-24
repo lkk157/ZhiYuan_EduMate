@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_permission
-from app.core.errors import success
+from app.core.errors import ValidationError, success
 from app.db.models.exercise import EXERCISE_TYPES
 from app.db.models.rbac import User
 from app.db.session import get_db
@@ -19,10 +29,21 @@ from app.schemas.exercise import (
 )
 from app.services import exercise_service
 from app.services.audit_service import client_ip
+from app.services.exercise_docx import MAX_IMPORT_FILE_BYTES, build_import_template
+from app.services.llm_client import LLMClient, get_llm_client
 
 router = APIRouter(prefix="/exercises", tags=["exercises"])
 
 TYPE_PATTERN = f"^({'|'.join(sorted(EXERCISE_TYPES))})$"
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+async def _read_import_upload(file: UploadFile) -> tuple[str, bytes]:
+    filename = file.filename or ""
+    data = await file.read(MAX_IMPORT_FILE_BYTES + 1)
+    if len(data) > MAX_IMPORT_FILE_BYTES:
+        raise ValidationError("Word 文档大小不能超过 5MB")
+    return filename, data
 
 
 @router.get("")
@@ -69,6 +90,87 @@ async def create_exercise(
         db, user, body.model_dump(), ip=client_ip(request)
     )
     return success(exercise_out(exercise, include_answer=True), "习题创建成功")
+
+
+@router.get("/practice/courses")
+async def list_practice_courses(
+    user: User = Depends(require_permission("exercise:answer")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    items = await exercise_service.list_practice_courses(db, user)
+    return success({"items": items})
+
+
+@router.get("/courses")
+async def list_exercise_courses(
+    user: User = Depends(require_permission("exercise:manage")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    items = await exercise_service.list_exercise_courses(db, user)
+    return success({"items": items})
+
+
+@router.get("/import/template")
+async def download_import_template(
+    user: User = Depends(require_permission("exercise:manage")),
+) -> Response:
+    content = build_import_template()
+    return Response(
+        content=content,
+        media_type=DOCX_MEDIA_TYPE,
+        headers={"Content-Disposition": 'attachment; filename="edumate_exercise_template.docx"'},
+    )
+
+
+@router.post("/import/preview")
+async def preview_import(
+    file: UploadFile = File(...),
+    course_id: int = Form(...),
+    chapter_id: int | None = Form(default=None),
+    knowledge_id: int | None = Form(default=None),
+    user: User = Depends(require_permission("exercise:manage")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    filename, data = await _read_import_upload(file)
+    result = await exercise_service.preview_exercise_import(
+        db,
+        user,
+        filename=filename,
+        data=data,
+        course_id=course_id,
+        chapter_id=chapter_id,
+        knowledge_id=knowledge_id,
+    )
+    return success(result)
+
+
+@router.post("/import")
+async def import_exercises(
+    request: Request,
+    file: UploadFile = File(...),
+    course_id: int = Form(...),
+    chapter_id: int | None = Form(default=None),
+    knowledge_id: int | None = Form(default=None),
+    user: User = Depends(require_permission("exercise:manage")),
+    db: AsyncSession = Depends(get_db),
+    llm_client: LLMClient = Depends(get_llm_client),
+) -> dict:
+    filename, data = await _read_import_upload(file)
+    result = await exercise_service.import_exercises(
+        db,
+        user,
+        filename=filename,
+        data=data,
+        course_id=course_id,
+        chapter_id=chapter_id,
+        knowledge_id=knowledge_id,
+        llm_client=llm_client,
+        ip=client_ip(request),
+    )
+    message = (
+        f"已导入 {result['imported']} 道题（跳过 {result['skipped']}，失败 {result['failed']}）"
+    )
+    return success(result, message)
 
 
 @router.get("/practice")
@@ -190,8 +292,12 @@ async def submit_exercise(
     body: ExerciseSubmitRequest,
     user: User = Depends(require_permission("exercise:answer")),
     db: AsyncSession = Depends(get_db),
+    llm_client: LLMClient = Depends(get_llm_client),
 ) -> dict:
-    exercise, record, matched_keywords = await exercise_service.submit_answer(
-        db, user, exercise_id, body.answer
+    exercise, record, matched_keywords, grading_extra = await exercise_service.submit_answer(
+        db, user, exercise_id, body.answer, llm_client=llm_client
     )
-    return success(student_result_out(exercise, record, matched_keywords), "已提交作答")
+    return success(
+        student_result_out(exercise, record, matched_keywords, grading_extra),
+        "已提交作答",
+    )

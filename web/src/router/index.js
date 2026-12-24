@@ -70,8 +70,14 @@ const routes = [
       {
         path: 'practice',
         name: 'student-practice',
-        component: () => import('@/views/student/PracticeView.vue'),
+        component: () => import('@/views/student/PracticeCoursesView.vue'),
         meta: { title: '习题练习' },
+      },
+      {
+        path: 'practice/:courseId',
+        name: 'student-practice-course',
+        component: () => import('@/views/student/PracticeView.vue'),
+        meta: { title: '课程练习' },
       },
     ],
   },
@@ -104,8 +110,14 @@ const routes = [
       {
         path: 'exercises',
         name: 'teacher-exercises',
-        component: () => import('@/views/teacher/ExercisesView.vue'),
+        component: () => import('@/views/teacher/ExerciseCoursesView.vue'),
         meta: { title: '题库管理' },
+      },
+      {
+        path: 'exercises/:courseId',
+        name: 'teacher-exercise-bank',
+        component: () => import('@/views/teacher/ExercisesView.vue'),
+        meta: { title: '课程题库' },
       },
       {
         path: 'analytics',

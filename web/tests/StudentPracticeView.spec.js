@@ -3,8 +3,15 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import * as ElementPlusIcons from '@element-plus/icons-vue'
 
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    useRoute: () => ({ params: { courseId: '1' } }),
+  }
+})
+
 vi.mock('@/api/course', () => ({
-  listCourses: vi.fn(),
   getCourse: vi.fn(),
 }))
 
@@ -14,7 +21,7 @@ vi.mock('@/api/exercise', () => ({
   submitExercise: vi.fn(),
 }))
 
-import { listCourses } from '@/api/course'
+import { getCourse } from '@/api/course'
 import { listMistakes, listPractice, submitExercise } from '@/api/exercise'
 import PracticeView from '@/views/student/PracticeView.vue'
 
@@ -88,13 +95,17 @@ async function mountView() {
 
 describe('StudentPracticeView', () => {
   beforeEach(() => {
-    listCourses.mockReset()
+    getCourse.mockReset()
     listPractice.mockReset()
     listMistakes.mockReset()
     submitExercise.mockReset()
-    listCourses.mockResolvedValue({
+    getCourse.mockResolvedValue({
       code: 0,
-      data: { items: [{ id: 1, title: '人工智能基础入门' }], total: 1 },
+      data: {
+        id: 1,
+        title: '人工智能基础入门',
+        chapters: [{ id: 1, title: '第一章 导论', knowledges: [] }],
+      },
     })
     listPractice.mockResolvedValue(practicePayload())
     listMistakes.mockResolvedValue({
@@ -110,11 +121,12 @@ describe('StudentPracticeView', () => {
     submitExercise.mockResolvedValue({ code: 0, data: { ...openSingle, answered: true } })
   })
 
-  it('renders summary, unanswered question and answered result with analysis', async () => {
+  it('renders the fixed course, summary and questions', async () => {
     const wrapper = await mountView()
     const text = wrapper.text()
 
-    expect(text).toContain('习题练习')
+    expect(text).toContain('人工智能基础入门')
+    expect(text).toContain('返回课程列表')
     expect(wrapper.findAll('.summary-value').map((node) => node.text())).toEqual([
       '4',
       '1',
@@ -131,13 +143,56 @@ describe('StudentPracticeView', () => {
     expect(text).toContain('标签')
     expect(text).toContain('关注标签、训练与评估三个环节。')
     expect(listPractice).toHaveBeenCalledWith(
-      expect.objectContaining({ page: 1, page_size: 10 }),
+      expect.objectContaining({ page: 1, page_size: 10, course_id: '1' }),
     )
 
     const cards = wrapper.findAll('.exercise-card')
     expect(cards).toHaveLength(2)
     const submitButton = cards[0].findAll('button').find((b) => b.text().includes('提交答案'))
     expect(submitButton.attributes('disabled')).toBeDefined()
+  })
+
+  it('keeps original options visible after answering with result marks', async () => {
+    listPractice.mockResolvedValue({
+      code: 0,
+      data: {
+        items: [
+          {
+            ...openSingle,
+            answered: true,
+            my_answer: 'B',
+            my_score: 0,
+            is_correct: false,
+            correct_answer: 'A',
+            keywords: [],
+            analysis: '监督学习依赖带标签数据。',
+            submitted_at: '2026-12-24T10:00:00',
+          },
+        ],
+        total: 1,
+        page: 1,
+        page_size: 10,
+        summary: { total: 1, answered: 1, correct: 0, wrong: 1 },
+      },
+    })
+
+    const wrapper = await mountView()
+    const card = wrapper.find('.exercise-card')
+    const options = card.findAll('.option-item.read-only')
+
+    expect(card.text()).toContain('什么是监督学习？')
+    expect(options).toHaveLength(2)
+    expect(options[0].text()).toContain('A')
+    expect(options[0].text()).toContain('有标签数据训练')
+    expect(options[0].text()).toContain('正确答案')
+    expect(options[0].classes()).toContain('is-correct')
+    expect(options[1].text()).toContain('B')
+    expect(options[1].text()).toContain('无标签聚类')
+    expect(options[1].text()).toContain('我的选择')
+    expect(options[1].classes()).toContain('is-wrong')
+    expect(card.findAll('input[type="radio"]')).toHaveLength(0)
+    expect(card.text()).toContain('回答错误 · 0 分')
+    expect(card.text()).toContain('监督学习依赖带标签数据。')
   })
 
   it('submits a selected answer and reloads the list', async () => {
@@ -160,7 +215,7 @@ describe('StudentPracticeView', () => {
     expect(listPractice.mock.calls.length).toBeGreaterThanOrEqual(2)
   })
 
-  it('switches to the mistake tab and loads mistakes', async () => {
+  it('switches to the mistake tab and loads mistakes for this course', async () => {
     const wrapper = await mountView()
 
     const wrongOption = wrapper.findAll('.el-radio-button input[type="radio"]')[2]
@@ -168,7 +223,7 @@ describe('StudentPracticeView', () => {
     await flushPromises()
 
     expect(listMistakes).toHaveBeenCalledWith(
-      expect.objectContaining({ page: 1, page_size: 10 }),
+      expect.objectContaining({ page: 1, page_size: 10, course_id: '1' }),
     )
   })
 })

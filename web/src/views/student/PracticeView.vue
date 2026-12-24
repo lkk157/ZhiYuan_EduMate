@@ -1,11 +1,14 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { ArrowLeft } from '@element-plus/icons-vue'
 
-import { getCourse, listCourses } from '@/api/course'
+import { getCourse } from '@/api/course'
 import { listMistakes, listPractice, submitExercise } from '@/api/exercise'
 import {
   EXERCISE_TYPE_OPTIONS,
+  JUDGE_OPTIONS,
   exerciseTypeLabel,
   exerciseTypeType,
   formatAnswer,
@@ -15,21 +18,23 @@ import {
 } from '@/utils/exercise'
 import { formatDateTime } from '@/utils/format'
 
+const route = useRoute()
+const courseId = String(route.params.courseId || '')
+
 const loading = ref(false)
-const courses = ref([])
+const courseTitle = ref('')
 const chapters = ref([])
 const items = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(10)
 const summary = ref({ total: 0, answered: 0, correct: 0, wrong: 0 })
-const filters = reactive({ courseId: '', chapterId: '', type: '' })
+const filters = reactive({ chapterId: '', type: '' })
 const tab = ref('all')
 const drafts = reactive({})
 const submittingId = ref(null)
 
 const isWrongTab = computed(() => tab.value === 'wrong')
-const hasCourses = computed(() => courses.value.length > 0)
 
 const summaryCards = computed(() => [
   { label: '题目总数', value: summary.value.total, tone: 'blue' },
@@ -46,25 +51,13 @@ function initDrafts(list) {
   })
 }
 
-async function loadCourses() {
+async function loadCourse() {
   try {
-    const body = await listCourses({ page: 1, page_size: 100 })
-    courses.value = body?.data?.items || []
+    const body = await getCourse(courseId)
+    courseTitle.value = body?.data?.title || ''
+    chapters.value = body?.data?.chapters || []
   } catch (error) {
     ElMessage.error(error?.message || '加载课程失败')
-  }
-}
-
-async function loadChapters() {
-  if (!filters.courseId) {
-    chapters.value = []
-    return
-  }
-  try {
-    const body = await getCourse(filters.courseId)
-    chapters.value = body?.data?.chapters || []
-  } catch {
-    chapters.value = []
   }
 }
 
@@ -74,7 +67,7 @@ async function load() {
     const params = {
       page: page.value,
       page_size: pageSize.value,
-      course_id: filters.courseId || undefined,
+      course_id: courseId,
     }
     let body
     if (isWrongTab.value) {
@@ -104,13 +97,6 @@ function reload() {
   load()
 }
 
-async function onCourseChange() {
-  filters.chapterId = ''
-  filters.type = ''
-  await loadChapters()
-  reload()
-}
-
 function onChapterChange() {
   reload()
 }
@@ -129,6 +115,36 @@ function canSubmit(item) {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+function answeredOptions(item) {
+  if (item.type === 'judge') return JUDGE_OPTIONS
+  if (item.type === 'single' || item.type === 'multiple') return item.options || []
+  return []
+}
+
+function isOptionSelected(item, key) {
+  if (item.type === 'multiple') {
+    return Array.isArray(item.my_answer) && item.my_answer.includes(key)
+  }
+  return String(item.my_answer ?? '') === String(key)
+}
+
+function isOptionCorrect(item, key) {
+  if (item.type === 'multiple') {
+    return Array.isArray(item.correct_answer) && item.correct_answer.includes(key)
+  }
+  return String(item.correct_answer ?? '') === String(key)
+}
+
+function optionState(item, key) {
+  const selected = isOptionSelected(item, key)
+  const correct = isOptionCorrect(item, key)
+  return {
+    selected,
+    correct,
+    className: correct ? 'is-correct' : selected ? 'is-wrong' : '',
+  }
+}
+
 async function submit(item) {
   if (!canSubmit(item)) {
     ElMessage.warning('请先作答')
@@ -140,12 +156,13 @@ async function submit(item) {
     const answer = item.type === 'multiple' ? [...value].sort() : String(value).trim()
     const body = await submitExercise(item.id, answer)
     const result = body?.data || {}
+    const suffix = result.grading_feedback ? `（${result.grading_feedback}）` : ''
     if (result.is_correct) {
-      ElMessage.success('回答正确！')
+      ElMessage.success(`回答正确，得 ${result.my_score} 分${suffix}`)
     } else if (result.my_score > 0) {
-      ElMessage.success(`部分正确，得 ${result.my_score} 分`)
+      ElMessage.success(`部分正确，得 ${result.my_score} 分${suffix}`)
     } else {
-      ElMessage.error('回答错误，看看解析吧')
+      ElMessage.error(`回答错误${suffix}，看看解析吧`)
     }
     await load()
   } catch (error) {
@@ -156,7 +173,7 @@ async function submit(item) {
 }
 
 onMounted(async () => {
-  await loadCourses()
+  await loadCourse()
   await load()
 })
 </script>
@@ -165,9 +182,13 @@ onMounted(async () => {
   <div class="em-page student-practice">
     <div class="em-page-header">
       <div>
+        <router-link to="/student/practice" class="back-link">
+          <el-icon><ArrowLeft /></el-icon>
+          返回课程列表
+        </router-link>
         <span class="em-eyebrow">PRACTICE &amp; REVIEW</span>
-        <h1>习题练习</h1>
-        <p>按课程与章节练习习题，提交后立即判分并查看答案解析，做错的题目会自动进入错题本。</p>
+        <h1>{{ courseTitle || '课程练习' }}</h1>
+        <p>按章节与题型练习本课程习题，提交后立即判分并展示答案解析，做错的题目自动进入错题本。</p>
       </div>
     </div>
 
@@ -181,24 +202,10 @@ onMounted(async () => {
     <section class="toolbar em-card">
       <div class="toolbar-left">
         <el-select
-          v-model="filters.courseId"
-          placeholder="全部课程"
-          clearable
-          class="filter-select course-select"
-          @change="onCourseChange"
-        >
-          <el-option
-            v-for="course in courses"
-            :key="course.id"
-            :label="course.title"
-            :value="String(course.id)"
-          />
-        </el-select>
-        <el-select
           v-model="filters.chapterId"
           placeholder="全部章节"
           clearable
-          :disabled="isWrongTab || !filters.courseId"
+          :disabled="isWrongTab || !chapters.length"
           class="filter-select"
           @change="onChapterChange"
         >
@@ -232,15 +239,7 @@ onMounted(async () => {
       </el-radio-group>
     </section>
 
-    <section v-if="!loading && !hasCourses" class="empty-card em-card">
-      <el-empty description="还没有加入课程，加入课程后即可开始练习。">
-        <router-link to="/student/courses">
-          <el-button type="primary">去加入课程</el-button>
-        </router-link>
-      </el-empty>
-    </section>
-
-    <section v-else v-loading="loading" class="exercise-list">
+    <section v-loading="loading" class="exercise-list">
       <article v-for="item in items" :key="item.id" class="exercise-card em-card">
         <header class="exercise-head">
           <div class="exercise-meta">
@@ -327,6 +326,47 @@ onMounted(async () => {
         </template>
 
         <template v-else>
+          <div v-if="answeredOptions(item).length" class="option-group read-only">
+            <div
+              v-for="(option, index) in answeredOptions(item)"
+              :key="option.key"
+              class="option-item read-only"
+              :class="optionState(item, option.key).className"
+            >
+              <span v-if="item.type !== 'judge'" class="option-key">
+                {{ optionKey(index) }}
+              </span>
+              <span class="option-text">{{ option.text }}</span>
+              <el-tag
+                v-if="optionState(item, option.key).selected && optionState(item, option.key).correct"
+                size="small"
+                type="success"
+                effect="light"
+                round
+              >
+                我的选择 · 正确
+              </el-tag>
+              <el-tag
+                v-else-if="optionState(item, option.key).selected"
+                size="small"
+                type="danger"
+                effect="light"
+                round
+              >
+                我的选择
+              </el-tag>
+              <el-tag
+                v-else-if="optionState(item, option.key).correct"
+                size="small"
+                type="success"
+                effect="light"
+                round
+              >
+                正确答案
+              </el-tag>
+            </div>
+          </div>
+
           <div
             class="result-panel"
             :class="{
@@ -342,7 +382,10 @@ onMounted(async () => {
               <span>正确答案</span>
               <strong>{{ formatCorrectAnswer(item) }}</strong>
             </div>
-            <div v-if="item.type === 'short'" class="result-row">
+            <div
+              v-if="item.type === 'short' && (item.keywords?.length || item.matched_keywords?.length)"
+              class="result-row"
+            >
               <span>命中关键词</span>
               <strong v-if="item.matched_keywords?.length">
                 {{ item.matched_keywords.join('、') }}
@@ -384,6 +427,20 @@ onMounted(async () => {
 .student-practice {
   display: grid;
   gap: 18px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--em-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.back-link .el-icon {
+  font-size: 14px;
 }
 
 .summary-grid {
@@ -432,11 +489,7 @@ onMounted(async () => {
 }
 
 .filter-select {
-  width: 160px;
-}
-
-.course-select {
-  width: 190px;
+  width: 170px;
 }
 
 .type-select {
@@ -504,6 +557,50 @@ onMounted(async () => {
   margin-right: 0;
   padding: 8px 12px;
   border-radius: 10px;
+}
+
+.option-group.read-only {
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.option-item.read-only {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e8effa;
+  background: #fbfdff;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.option-item.read-only .option-key {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--em-primary-soft);
+  color: var(--em-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.option-item.read-only .option-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.option-item.read-only.is-correct {
+  border-color: #bfe8cf;
+  background: #f4fcf7;
+}
+
+.option-item.read-only.is-wrong {
+  border-color: #f6c9c9;
+  background: #fff6f6;
 }
 
 .exercise-foot {
@@ -593,7 +690,6 @@ onMounted(async () => {
   }
 
   .filter-select,
-  .course-select,
   .type-select {
     width: 100%;
   }

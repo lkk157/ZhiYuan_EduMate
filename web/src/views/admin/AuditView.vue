@@ -38,6 +38,7 @@ const ACTION_LABELS = {
   'exercise.create': '创建习题',
   'exercise.update': '更新习题',
   'exercise.delete': '删除习题',
+  'exercise.import': '导入习题',
 }
 
 const actionOptions = Object.entries(ACTION_LABELS).map(([value, label]) => ({

@@ -31,3 +31,23 @@ export function listMistakes(params) {
 export function submitExercise(exerciseId, answer) {
   return http.post(`/exercises/${exerciseId}/submit`, { answer })
 }
+
+export function getPracticeCourses() {
+  return http.get('/exercises/practice/courses')
+}
+
+export function getExerciseCourses() {
+  return http.get('/exercises/courses')
+}
+
+export function previewExerciseImport(formData) {
+  return http.post('/exercises/import/preview', formData)
+}
+
+export function importExercises(formData) {
+  return http.post('/exercises/import', formData)
+}
+
+export function downloadExerciseTemplate() {
+  return http.get('/exercises/import/template', { responseType: 'blob' })
+}

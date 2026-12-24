@@ -1,13 +1,25 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, EditPen, Plus, Search } from '@element-plus/icons-vue'
+import {
+  ArrowLeft,
+  Delete,
+  Download,
+  EditPen,
+  Plus,
+  Search,
+  UploadFilled,
+} from '@element-plus/icons-vue'
 
-import { getCourse, listCourses } from '@/api/course'
+import { getCourse } from '@/api/course'
 import {
   createExercise,
   deleteExercise,
+  downloadExerciseTemplate,
+  importExercises,
   listExercises,
+  previewExerciseImport,
   updateExercise,
 } from '@/api/exercise'
 import {
@@ -20,25 +32,26 @@ import {
 } from '@/utils/exercise'
 import { formatDateTime } from '@/utils/format'
 
+const route = useRoute()
+const courseId = String(route.params.courseId || '')
+
 const loading = ref(false)
+const courseTitle = ref('')
+const courseChapters = ref([])
 const items = ref([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(10)
-const courses = ref([])
 
-const filters = reactive({ courseId: '', chapterId: '', type: '', keyword: '' })
-const filterChapters = ref([])
+const filters = reactive({ chapterId: '', type: '', keyword: '' })
 
 const dialogVisible = ref(false)
 const dialogMode = ref('create')
 const editing = ref(null)
 const saving = ref(false)
 const formRef = ref()
-const formChapters = ref([])
 
 const form = reactive({
-  courseId: '',
   chapterId: '',
   knowledgeId: '',
   type: 'single',
@@ -54,7 +67,6 @@ const form = reactive({
 })
 
 const formRules = {
-  courseId: [{ required: true, message: '请选择所属课程', trigger: 'change' }],
   stem: [
     { required: true, message: '请输入题干', trigger: 'blur' },
     { min: 2, max: 2000, message: '题干长度为 2-2000 个字符', trigger: 'blur' },
@@ -62,31 +74,51 @@ const formRules = {
   type: [{ required: true, message: '请选择题型', trigger: 'change' }],
 }
 
+const importVisible = ref(false)
+const importFile = ref(null)
+const importChapterId = ref('')
+const importKnowledgeId = ref('')
+const importStep = ref('upload')
+const importPreview = ref(null)
+const importResult = ref(null)
+const previewing = ref(false)
+const importing = ref(false)
+const downloadingTemplate = ref(false)
+
 const isChoiceType = computed(() => ['single', 'multiple'].includes(form.type))
 const formKnowledges = computed(() => {
-  const chapter = formChapters.value.find((item) => String(item.id) === String(form.chapterId))
+  const chapter = courseChapters.value.find(
+    (item) => String(item.id) === String(form.chapterId),
+  )
   return chapter?.knowledges || []
 })
 const optionKeys = computed(() => form.options.map((_, index) => optionKey(index)))
 const difficultyOptions = [1, 2, 3, 4, 5]
 
-async function loadCourses() {
-  try {
-    const body = await listCourses({ page: 1, page_size: 100 })
-    courses.value = body?.data?.items || []
-  } catch (error) {
-    ElMessage.error(error?.message || '加载课程失败')
-  }
+const importKnowledges = computed(() => {
+  const chapter = courseChapters.value.find(
+    (item) => String(item.id) === String(importChapterId.value),
+  )
+  return chapter?.knowledges || []
+})
+const importOkCount = computed(() => importPreview.value?.summary?.ok || 0)
+
+const IMPORT_STATUS_META = {
+  ok: { label: '可导入', type: 'success' },
+  duplicate: { label: '重复', type: 'warning' },
+  error: { label: '需修正', type: 'danger' },
+  imported: { label: '已导入', type: 'success' },
+  skipped: { label: '已跳过', type: 'warning' },
+  failed: { label: '失败', type: 'danger' },
 }
 
-async function loadChapters(courseId) {
-  if (!courseId) return []
+async function loadCourse() {
   try {
     const body = await getCourse(courseId)
-    return body?.data?.chapters || []
+    courseTitle.value = body?.data?.title || ''
+    courseChapters.value = body?.data?.chapters || []
   } catch (error) {
-    ElMessage.error(error?.message || '加载章节失败')
-    return []
+    ElMessage.error(error?.message || '加载课程失败')
   }
 }
 
@@ -96,7 +128,7 @@ async function load() {
     const body = await listExercises({
       page: page.value,
       page_size: pageSize.value,
-      course_id: filters.courseId || undefined,
+      course_id: courseId,
       chapter_id: filters.chapterId || undefined,
       type: filters.type || undefined,
       keyword: filters.keyword.trim() || undefined,
@@ -115,19 +147,8 @@ function search() {
   load()
 }
 
-async function onFilterCourseChange() {
-  filters.chapterId = ''
-  filterChapters.value = await loadChapters(filters.courseId)
-  search()
-}
-
-function onFilterTypeChange() {
-  search()
-}
-
 function resetForm(values = {}) {
   Object.assign(form, {
-    courseId: '',
     chapterId: '',
     knowledgeId: '',
     type: 'single',
@@ -144,24 +165,17 @@ function resetForm(values = {}) {
   })
 }
 
-async function openCreate() {
-  if (!courses.value.length) {
-    ElMessage.warning('请先创建课程，再添加习题')
-    return
-  }
+function openCreate() {
   dialogMode.value = 'create'
   editing.value = null
-  const defaultCourseId = filters.courseId || String(courses.value[0].id)
-  resetForm({ courseId: defaultCourseId })
-  formChapters.value = await loadChapters(defaultCourseId)
+  resetForm({ chapterId: filters.chapterId || '' })
   dialogVisible.value = true
 }
 
-async function openEdit(item) {
+function openEdit(item) {
   dialogMode.value = 'edit'
   editing.value = item
   resetForm({
-    courseId: String(item.course_id),
     chapterId: item.chapter_id ? String(item.chapter_id) : '',
     knowledgeId: item.knowledge_id ? String(item.knowledge_id) : '',
     type: item.type,
@@ -178,14 +192,7 @@ async function openEdit(item) {
     analysis: item.analysis || '',
     difficulty: item.difficulty || 3,
   })
-  formChapters.value = await loadChapters(item.course_id)
   dialogVisible.value = true
-}
-
-async function onFormCourseChange() {
-  form.chapterId = ''
-  form.knowledgeId = ''
-  formChapters.value = await loadChapters(form.courseId)
 }
 
 function onFormChapterChange() {
@@ -255,7 +262,7 @@ function buildPayload() {
     payload.correct_answer = form.referenceAnswer.trim()
   }
   if (dialogMode.value === 'create') {
-    payload.course_id = Number(form.courseId)
+    payload.course_id = Number(courseId)
   }
   return payload
 }
@@ -274,15 +281,9 @@ function validateTypeFields() {
       ElMessage.warning('请至少选择一个正确答案')
       return false
     }
-  } else if (form.type === 'short') {
-    if (!form.referenceAnswer.trim()) {
-      ElMessage.warning('请填写参考答案')
-      return false
-    }
-    if (!parseKeywords(form.keywordsInput).length) {
-      ElMessage.warning('请至少填写一个判分关键词')
-      return false
-    }
+  } else if (form.type === 'short' && !form.referenceAnswer.trim()) {
+    ElMessage.warning('请填写参考答案')
+    return false
   }
   return true
 }
@@ -335,19 +336,124 @@ async function removeExercise(item) {
   }
 }
 
-function courseTitle(item) {
-  return item?.course_title || '未关联课程'
-}
-
 function locationText(item) {
-  const parts = [courseTitle(item)]
+  const parts = []
   if (item.chapter_title) parts.push(item.chapter_title)
   if (item.knowledge_title) parts.push(item.knowledge_title)
-  return parts.join(' · ')
+  return parts.length ? parts.join(' · ') : '未关联章节'
+}
+
+function formatImportAnswer(item) {
+  if (!item) return '—'
+  const answer = item.correct_answer
+  if (Array.isArray(answer)) return answer.join('、')
+  if (item.type === 'judge') {
+    if (answer === 'true') return '正确'
+    if (answer === 'false') return '错误'
+  }
+  return answer ?? '—'
+}
+
+function resetImport() {
+  importFile.value = null
+  importChapterId.value = ''
+  importKnowledgeId.value = ''
+  importStep.value = 'upload'
+  importPreview.value = null
+  importResult.value = null
+}
+
+function openImport() {
+  resetImport()
+  importVisible.value = true
+}
+
+function onImportFileChange(uploadFile) {
+  const raw = uploadFile?.raw
+  if (!raw) return
+  const name = String(raw.name || '').toLowerCase()
+  if (!name.endsWith('.docx')) {
+    ElMessage.warning('仅支持 .docx 格式的 Word 文档（不支持旧版 .doc）')
+    importFile.value = null
+    return
+  }
+  if (raw.size > 5 * 1024 * 1024) {
+    ElMessage.warning('Word 文档大小不能超过 5MB')
+    importFile.value = null
+    return
+  }
+  importFile.value = raw
+  importStep.value = 'upload'
+  importPreview.value = null
+  importResult.value = null
+}
+
+function buildImportFormData() {
+  const formData = new FormData()
+  formData.append('file', importFile.value)
+  formData.append('course_id', String(courseId))
+  if (importChapterId.value) formData.append('chapter_id', String(importChapterId.value))
+  if (importKnowledgeId.value) formData.append('knowledge_id', String(importKnowledgeId.value))
+  return formData
+}
+
+async function previewImport() {
+  if (!importFile.value) {
+    ElMessage.warning('请先选择要导入的 Word 文档')
+    return
+  }
+  previewing.value = true
+  try {
+    const body = await previewExerciseImport(buildImportFormData())
+    importPreview.value = body?.data || { items: [], summary: {} }
+    importStep.value = 'preview'
+  } catch (error) {
+    ElMessage.error(error?.message || '解析 Word 文档失败')
+  } finally {
+    previewing.value = false
+  }
+}
+
+async function confirmImport() {
+  if (!importOkCount.value) {
+    ElMessage.warning('没有可导入的题目')
+    return
+  }
+  importing.value = true
+  try {
+    const body = await importExercises(buildImportFormData())
+    importResult.value = body?.data || { imported: 0, skipped: 0, failed: 0, items: [] }
+    importStep.value = 'done'
+    ElMessage.success(body?.message || `已导入 ${importResult.value.imported} 道题`)
+    await load()
+  } catch (error) {
+    ElMessage.error(error?.message || '导入习题失败')
+  } finally {
+    importing.value = false
+  }
+}
+
+async function downloadTemplate() {
+  downloadingTemplate.value = true
+  try {
+    const blob = await downloadExerciseTemplate()
+    const url = URL.createObjectURL(blob instanceof Blob ? blob : new Blob([blob]))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'edumate_exercise_template.docx'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  } catch (error) {
+    ElMessage.error(error?.message || '下载模板失败')
+  } finally {
+    downloadingTemplate.value = false
+  }
 }
 
 onMounted(async () => {
-  await loadCourses()
+  await loadCourse()
   await load()
 })
 </script>
@@ -356,41 +462,34 @@ onMounted(async () => {
   <div class="em-page teacher-exercises">
     <div class="em-page-header">
       <div>
+        <router-link to="/teacher/exercises" class="back-link">
+          <el-icon><ArrowLeft /></el-icon>
+          返回题库课程
+        </router-link>
         <span class="em-eyebrow">EXERCISE BANK</span>
-        <h1>题库管理</h1>
-        <p>为课程维护单选、多选、判断与简答题，学生提交后系统自动判分并生成解析。</p>
+        <h1>{{ courseTitle || '课程题库' }}</h1>
+        <p>为当前课程维护单选、多选、判断与简答题，或通过 Word 文档批量导入并自动识别题目。</p>
       </div>
-      <el-button type="primary" size="large" :icon="Plus" @click="openCreate">
-        新建习题
-      </el-button>
+      <div class="header-actions">
+        <el-button :icon="Download" :loading="downloadingTemplate" @click="downloadTemplate">
+          下载导入模板
+        </el-button>
+        <el-button :icon="UploadFilled" @click="openImport">导入 Word 题库</el-button>
+        <el-button type="primary" :icon="Plus" @click="openCreate">新建习题</el-button>
+      </div>
     </div>
 
     <section class="toolbar em-card">
       <div class="toolbar-left">
         <el-select
-          v-model="filters.courseId"
-          placeholder="全部课程"
-          clearable
-          class="course-select"
-          @change="onFilterCourseChange"
-        >
-          <el-option
-            v-for="course in courses"
-            :key="course.id"
-            :label="course.title"
-            :value="String(course.id)"
-          />
-        </el-select>
-        <el-select
           v-model="filters.chapterId"
           placeholder="全部章节"
           clearable
-          :disabled="!filters.courseId"
           class="chapter-select"
           @change="search"
         >
           <el-option
-            v-for="chapter in filterChapters"
+            v-for="chapter in courseChapters"
             :key="chapter.id"
             :label="chapter.title"
             :value="String(chapter.id)"
@@ -401,7 +500,7 @@ onMounted(async () => {
           placeholder="全部题型"
           clearable
           class="type-select"
-          @change="onFilterTypeChange"
+          @change="search"
         >
           <el-option
             v-for="option in EXERCISE_TYPE_OPTIONS"
@@ -466,7 +565,9 @@ onMounted(async () => {
           </template>
         </el-table-column>
         <template #empty>
-          <el-empty description="还没有习题，点击右上角「新建习题」开始建设题库。" />
+          <el-empty
+            description="当前课程还没有习题，点击右上角「新建习题」或「导入 Word 题库」开始建设题库。"
+          />
         </template>
       </el-table>
     </section>
@@ -490,22 +591,6 @@ onMounted(async () => {
     >
       <el-form ref="formRef" :model="form" :rules="formRules" label-position="top">
         <div class="form-row">
-          <el-form-item label="所属课程" prop="courseId" class="form-col">
-            <el-select
-              v-model="form.courseId"
-              :disabled="dialogMode === 'edit'"
-              placeholder="选择课程"
-              class="full-width"
-              @change="onFormCourseChange"
-            >
-              <el-option
-                v-for="course in courses"
-                :key="course.id"
-                :label="course.title"
-                :value="String(course.id)"
-              />
-            </el-select>
-          </el-form-item>
           <el-form-item label="题型" prop="type" class="form-col">
             <el-select v-model="form.type" class="full-width" @change="onFormTypeChange">
               <el-option
@@ -513,6 +598,16 @@ onMounted(async () => {
                 :key="option.value"
                 :label="option.label"
                 :value="option.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="难度" class="form-col narrow">
+            <el-select v-model="form.difficulty" class="full-width">
+              <el-option
+                v-for="level in difficultyOptions"
+                :key="level"
+                :label="`难度 ${level}`"
+                :value="level"
               />
             </el-select>
           </el-form-item>
@@ -525,11 +620,10 @@ onMounted(async () => {
               placeholder="选择章节"
               clearable
               class="full-width"
-              :disabled="!form.courseId"
               @change="onFormChapterChange"
             >
               <el-option
-                v-for="chapter in formChapters"
+                v-for="chapter in courseChapters"
                 :key="chapter.id"
                 :label="chapter.title"
                 :value="String(chapter.id)"
@@ -631,26 +725,13 @@ onMounted(async () => {
               placeholder="用于学生作答后对照查看"
             />
           </el-form-item>
-          <el-form-item label="判分关键词">
+          <el-form-item label="判分关键词（可选）">
             <el-input
               v-model="form.keywordsInput"
-              placeholder="用逗号分隔，例如：标签，训练，评估；学生答案命中 60% 以上判为正确"
+              placeholder="用逗号分隔，例如：标签，训练，评估；留空时按本地模型或参考答案相似度判分"
             />
           </el-form-item>
         </template>
-
-        <div class="form-row">
-          <el-form-item label="难度" class="form-col narrow">
-            <el-select v-model="form.difficulty" class="full-width">
-              <el-option
-                v-for="level in difficultyOptions"
-                :key="level"
-                :label="`难度 ${level}`"
-                :value="level"
-              />
-            </el-select>
-          </el-form-item>
-        </div>
 
         <el-form-item label="答案解析（可选）">
           <el-input
@@ -669,6 +750,219 @@ onMounted(async () => {
         <el-button type="primary" :loading="saving" @click="saveExercise">保存</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="importVisible"
+      title="导入 Word 题库"
+      width="820px"
+      top="6vh"
+      destroy-on-close
+    >
+      <div v-if="importStep === 'upload'">
+        <div class="import-guide">
+          <p>仅支持 <strong>.docx</strong> 格式的 Word 文档（单文件 ≤ 5MB，单次 ≤ 200 道题）。</p>
+          <p>
+            按模板为每题编号并写“答案：”行，题型可标注（单选/多选/判断/简答）也可省略；
+            简答题可不写关键词，导入时自动尝试由本地模型提取，未提取到时作答按模型语义或参考答案相似度判分。
+          </p>
+        </div>
+
+        <div class="import-form">
+          <div class="import-row">
+            <span class="import-label">Word 文档</span>
+            <el-upload
+              :auto-upload="false"
+              :show-file-list="false"
+              accept=".docx"
+              :on-change="onImportFileChange"
+            >
+              <el-button :icon="UploadFilled">选择 .docx 文件</el-button>
+            </el-upload>
+            <span v-if="importFile" class="picked-file">{{ importFile.name }}</span>
+            <span v-else class="picked-hint">尚未选择文件</span>
+          </div>
+
+          <div class="form-row">
+            <el-form-item label="默认关联章节（可选）" class="form-col">
+              <el-select
+                v-model="importChapterId"
+                placeholder="选择章节"
+                clearable
+                class="full-width"
+                @change="importKnowledgeId = ''"
+              >
+                <el-option
+                  v-for="chapter in courseChapters"
+                  :key="chapter.id"
+                  :label="chapter.title"
+                  :value="String(chapter.id)"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="默认关联知识点（可选）" class="form-col">
+              <el-select
+                v-model="importKnowledgeId"
+                placeholder="选择知识点"
+                clearable
+                class="full-width"
+                :disabled="!importChapterId"
+              >
+                <el-option
+                  v-for="knowledge in importKnowledges"
+                  :key="knowledge.id"
+                  :label="knowledge.name"
+                  :value="String(knowledge.id)"
+                />
+              </el-select>
+            </el-form-item>
+          </div>
+          <p class="import-tip">
+            需要标准格式？先点击右上角<strong>「下载导入模板」</strong>，在模板中填写题目后上传。
+          </p>
+        </div>
+      </div>
+
+      <div v-else-if="importStep === 'preview'">
+        <div class="preview-summary">
+          <span>共识别 <strong>{{ importPreview?.summary?.total ?? 0 }}</strong> 道题</span>
+          <el-tag type="success" effect="light" round>
+            可导入 {{ importPreview?.summary?.ok ?? 0 }}
+          </el-tag>
+          <el-tag type="warning" effect="light" round>
+            重复 {{ importPreview?.summary?.duplicate ?? 0 }}
+          </el-tag>
+          <el-tag type="danger" effect="light" round>
+            需修正 {{ importPreview?.summary?.error ?? 0 }}
+          </el-tag>
+          <span v-if="importPreview?.llm_enabled" class="preview-note">
+            缺少关键词的简答题将在导入时由本地模型自动提取关键词
+          </span>
+        </div>
+
+        <el-table :data="importPreview?.items || []" max-height="420" row-key="index" size="small">
+          <el-table-column prop="index" label="#" width="52" />
+          <el-table-column label="题型" width="84">
+            <template #default="{ row }">
+              <el-tag size="small" :type="exerciseTypeType(row.type)" effect="light">
+                {{ exerciseTypeLabel(row.type) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="识别内容" min-width="300">
+            <template #default="{ row }">
+              <div class="preview-stem">{{ row.stem || '（未识别到题干）' }}</div>
+              <div v-if="row.options?.length" class="preview-options">
+                {{ row.options.map((item) => `${item.key}. ${item.text}`).join('　') }}
+              </div>
+              <div class="preview-answer">答案：{{ formatImportAnswer(row) }}</div>
+              <div v-if="row.keywords?.length" class="preview-keywords">
+                关键词：{{ row.keywords.join('、') }}
+              </div>
+              <div v-if="row.errors?.length" class="preview-errors">
+                {{ row.errors.join('；') }}
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <el-tag
+                size="small"
+                :type="IMPORT_STATUS_META[row.status]?.type || 'info'"
+                effect="light"
+                round
+              >
+                {{ IMPORT_STATUS_META[row.status]?.label || row.status }}
+              </el-tag>
+              <div v-if="row.keywords_auto" class="auto-keywords">导入时提取关键词</div>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <div v-else>
+        <div class="done-summary">
+          <div class="done-card ok">
+            <strong>{{ importResult?.imported ?? 0 }}</strong>
+            <span>成功导入</span>
+          </div>
+          <div class="done-card skip">
+            <strong>{{ importResult?.skipped ?? 0 }}</strong>
+            <span>重复跳过</span>
+          </div>
+          <div class="done-card fail">
+            <strong>{{ importResult?.failed ?? 0 }}</strong>
+            <span>导入失败</span>
+          </div>
+          <div v-if="importResult?.llm_keywords" class="done-card llm">
+            <strong>{{ importResult.llm_keywords }}</strong>
+            <span>模型提取关键词</span>
+          </div>
+        </div>
+
+        <el-table :data="importResult?.items || []" max-height="360" row-key="index" size="small">
+          <el-table-column prop="index" label="#" width="52" />
+          <el-table-column label="题型" width="84">
+            <template #default="{ row }">
+              <el-tag size="small" :type="exerciseTypeType(row.type)" effect="light">
+                {{ exerciseTypeLabel(row.type) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="题目" min-width="280">
+            <template #default="{ row }">
+              <div class="preview-stem">{{ row.stem }}</div>
+              <div v-if="row.message" class="preview-note">{{ row.message }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="结果" width="96">
+            <template #default="{ row }">
+              <el-tag
+                size="small"
+                :type="IMPORT_STATUS_META[row.status]?.type || 'info'"
+                effect="light"
+                round
+              >
+                {{ IMPORT_STATUS_META[row.status]?.label || row.status }}
+              </el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+      </div>
+
+      <template #footer>
+        <el-button v-if="importStep === 'upload'" @click="importVisible = false">
+          取消
+        </el-button>
+        <el-button
+          v-if="importStep === 'upload'"
+          type="primary"
+          :loading="previewing"
+          @click="previewImport"
+        >
+          解析预览
+        </el-button>
+        <el-button v-if="importStep === 'preview'" @click="importStep = 'upload'">
+          返回修改
+        </el-button>
+        <el-button
+          v-if="importStep === 'preview'"
+          type="primary"
+          :disabled="!importOkCount"
+          :loading="importing"
+          @click="confirmImport"
+        >
+          确认导入 {{ importOkCount }} 道题
+        </el-button>
+        <el-button v-if="importStep === 'done'" @click="resetImport">继续导入</el-button>
+        <el-button
+          v-if="importStep === 'done'"
+          type="primary"
+          @click="importVisible = false"
+        >
+          完成
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -676,6 +970,27 @@ onMounted(async () => {
 .teacher-exercises {
   display: grid;
   gap: 18px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  color: var(--em-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.back-link .el-icon {
+  font-size: 14px;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
 }
 
 .toolbar {
@@ -693,12 +1008,8 @@ onMounted(async () => {
   gap: 10px;
 }
 
-.course-select {
-  width: 190px;
-}
-
 .chapter-select {
-  width: 160px;
+  width: 170px;
 }
 
 .type-select {
@@ -798,13 +1109,136 @@ onMounted(async () => {
   justify-content: center;
 }
 
+.import-guide {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #f7faff;
+  color: var(--em-text-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.import-guide p + p {
+  margin-top: 4px;
+}
+
+.import-form {
+  margin-top: 16px;
+}
+
+.import-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.import-label {
+  color: var(--em-text-secondary);
+  font-size: 13px;
+}
+
+.picked-file {
+  color: var(--em-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.picked-hint,
+.import-tip {
+  color: var(--em-text-muted);
+  font-size: 12px;
+}
+
+.import-tip {
+  margin-top: 4px;
+}
+
+.preview-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  color: var(--em-text-secondary);
+  font-size: 13px;
+}
+
+.preview-note {
+  color: var(--em-text-muted);
+  font-size: 12px;
+}
+
+.preview-stem {
+  color: var(--em-text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.preview-options,
+.preview-answer,
+.preview-keywords {
+  margin-top: 2px;
+  color: var(--em-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.preview-errors {
+  margin-top: 4px;
+  color: #d93025;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.auto-keywords {
+  margin-top: 4px;
+  color: var(--em-text-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.done-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.done-card {
+  display: flex;
+  min-width: 108px;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #f7faff;
+}
+
+.done-card strong {
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1.1;
+}
+
+.done-card span {
+  color: var(--em-text-muted);
+  font-size: 12px;
+}
+
+.done-card.ok strong { color: #16a34a; }
+.done-card.skip strong { color: #ea8a0a; }
+.done-card.fail strong { color: #ef4444; }
+.done-card.llm strong { color: var(--em-primary); }
+
 @media (max-width: 1180px) {
   .toolbar {
     flex-direction: column;
     align-items: flex-start;
   }
 
-  .course-select,
   .chapter-select,
   .type-select {
     width: 160px;
@@ -823,6 +1257,10 @@ onMounted(async () => {
 
   .form-col.narrow {
     max-width: none;
+  }
+
+  .header-actions {
+    justify-content: flex-start;
   }
 }
 </style>

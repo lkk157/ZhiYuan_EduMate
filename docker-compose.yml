@@ -72,6 +72,10 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-200}
       AUTO_REVIEW_ENABLED: ${AUTO_REVIEW_ENABLED:-true}
       SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-EduMate@2026}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL_DOCKER:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b-instruct-q4_K_M}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-60}
+      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-true}
       TZ: Asia/Shanghai
     ports:
       - "${API_PORT:-8001}:8000"

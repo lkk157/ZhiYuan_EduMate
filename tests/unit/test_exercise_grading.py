@@ -143,3 +143,33 @@ class TestShortAnswer:
     def test_invalid_answer_is_rejected(self, answer):
         with pytest.raises(ValidationError):
             grade_exercise(self.exercise, answer)
+
+
+class TestShortAnswerWithoutKeywords:
+    def setup_method(self):
+        self.exercise = make_exercise(
+            "short",
+            correct_answer="使用带标签数据训练模型并评估效果",
+            keywords=None,
+        )
+
+    def test_exact_and_contained_answers_score_full_marks(self):
+        exact = grade_exercise(self.exercise, "使用带标签数据训练模型并评估效果")
+        assert exact["score"] == 100
+        assert exact["is_correct"] is True
+        assert exact["matched_keywords"] == []
+
+        contained = grade_exercise(self.exercise, "具体做法是：使用带标签数据训练模型并评估效果。")
+        assert contained["score"] == 100
+        assert contained["is_correct"] is True
+
+    def test_partial_substring_scores_ratio(self):
+        result = grade_exercise(self.exercise, "使用带标签数据训练模型")
+        assert 0 < result["score"] < 100
+        assert result["is_correct"] == (result["score"] >= 60)
+        assert result["matched_keywords"] == []
+
+    def test_unrelated_answer_scores_low(self):
+        result = grade_exercise(self.exercise, "今天天气很好")
+        assert result["score"] < 60
+        assert result["is_correct"] is False

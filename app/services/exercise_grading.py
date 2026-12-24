@@ -6,6 +6,7 @@ Kept free of database access so unit tests can exercise every scoring branch.
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 from typing import Any
 
 from app.core.errors import ValidationError
@@ -22,6 +23,8 @@ from app.db.models.exercise import (
 PARTIAL_MULTIPLE_SCORE = 50
 SHORT_PASS_SCORE = 60
 MAX_SHORT_ANSWER_LENGTH = 2000
+
+_SIMILARITY_STRIP_PATTERN = r"[\s，,。.；;：:！!？?、\"'“”‘’（）()【】\[\]《》<>…—\-_/\\]+"
 
 _JUDGE_ALIASES = {
     "true": JUDGE_TRUE,
@@ -77,6 +80,19 @@ def matched_short_keywords(exercise: Any, answer: Any) -> list[str]:
     keywords = [str(item) for item in (exercise.keywords_json or []) if str(item).strip()]
     normalized_answer = normalize_text(answer)
     return [keyword for keyword in keywords if normalize_text(keyword) in normalized_answer]
+
+
+def short_similarity_score(student_answer: Any, reference_answer: Any) -> int:
+    """Fallback score when a short question has no keywords and no LLM grade."""
+    student = re.sub(_SIMILARITY_STRIP_PATTERN, "", str(student_answer or "").lower())
+    reference = re.sub(_SIMILARITY_STRIP_PATTERN, "", str(reference_answer or "").lower())
+    if not student or not reference:
+        return 0
+    if student == reference or reference in student:
+        return 100
+    if student in reference:
+        return round(100 * len(student) / len(reference))
+    return round(100 * SequenceMatcher(None, student, reference).ratio())
 
 
 def grade_exercise(exercise: Any, answer: Any) -> dict[str, Any]:
@@ -148,8 +164,7 @@ def grade_exercise(exercise: Any, answer: Any) -> dict[str, Any]:
         if keywords:
             score = round(100 * len(matched) / len(keywords))
         else:
-            reference = normalize_text(exercise.correct_answer_json)
-            score = 100 if reference and normalize_text(text) == reference else 0
+            score = short_similarity_score(text, exercise.correct_answer_json)
         return {
             "answer": text,
             "score": score,

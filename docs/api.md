@@ -127,12 +127,17 @@ JWT 载荷包含 `sub/ver/role/iat/exp`；角色变更或改密会递增 `token_
 |---|---|---|
 | GET | `/exercises` | 教师/管理员题库列表，支持 `course_id/chapter_id/knowledge_id/type/keyword` 与分页 |
 | POST | `/exercises` | 创建习题（单选/多选/判断/简答） |
+| GET | `/exercises/courses` | 课程题库总览（教师：自己创建的课程；管理员：全部），含各题型数量与最近更新时间 |
+| GET | `/exercises/practice/courses` | 学生练习课程总览：已加入且已发布课程的题量、已作答、答对、错题 |
 | GET | `/exercises/practice` | 学生练习列表（仅已选且已发布课程），支持 `course_id/chapter_id/knowledge_id/type/keyword/only_wrong/only_unanswered`，返回 `summary` |
 | GET | `/exercises/mistakes` | 学生错题本，仅返回已作答且未答对的题目，支持 `course_id` |
 | GET | `/exercises/{id}` | 习题详情；学生未作答时不返回答案与解析 |
 | PUT | `/exercises/{id}` | 更新习题（教师仅限自己的课程） |
 | DELETE | `/exercises/{id}` | 软删除习题，保留历史答题记录 |
 | POST | `/exercises/{id}/submit` | 学生提交答案；每题仅可提交一次，重复提交返回 409 |
+| GET | `/exercises/import/template` | 下载标准 Word 导入模板（.docx 附件） |
+| POST | `/exercises/import/preview` | 解析 Word 并预览识别结果（不落库）；multipart 字段：`file`、`course_id`、可选 `chapter_id/knowledge_id` |
+| POST | `/exercises/import` | 确认导入 Word 题库；返回 `imported/skipped/failed/llm_keywords/items` |
 
 题型与判分：
 
@@ -141,11 +146,20 @@ JWT 载荷包含 `sub/ver/role/iat/exp`；角色变更或改密会递增 `token_
 | 单选 | `single` | 选项标识，如 `"A"` | 选对 100 分，否则 0 分 |
 | 多选 | `multiple` | 选项标识数组，如 `["A","C"]` | 全对 100 分；少选且无错选 50 分；错选 0 分 |
 | 判断 | `judge` | `"true"` / `"false"` | 正确 100 分，否则 0 分 |
-| 简答 | `short` | 文本（≤2000 字） | 按 `keywords` 命中比例计分，≥60 分判为正确；创建时至少 1 个关键词 |
+| 简答 | `short` | 文本（≤2000 字） | 有 `keywords`：按命中比例计分，≥60 判对；无关键词：优先本地 Ollama 语义判分，模型不可用时按参考答案相似度计分，≥60 判对 |
 
-- 选择题 `options` 为 `[{key, text}]`，选项标识为单个大写字母（2-8 个选项，前端编辑器最多 6 个）；简答题 `correct_answer` 为参考答案，`keywords` 为判分关键词数组。
-- 学生练习列表在未作答时不返回 `correct_answer/keywords/analysis`；作答后返回 `my_answer/my_score/is_correct/matched_keywords/submitted_at`。
-- 题库写操作记录审计 `exercise.create` / `exercise.update` / `exercise.delete`。
+- 选择题 `options` 为 `[{key, text}]`，选项标识为单个大写字母（2-8 个选项，前端编辑器最多 6 个）；简答题 `correct_answer` 为参考答案，`keywords` 为可选判分关键词数组（创建/导入均不强制）。
+- 学生练习列表在未作答时不返回 `correct_answer/keywords/analysis`；作答后返回 `my_answer/my_score/is_correct/matched_keywords/submitted_at`，提交接口额外返回 `grading_source`（`exact/keyword/llm/similarity`）与 `grading_feedback`（模型判分理由，可为空）。
+- 题库写操作记录审计 `exercise.create` / `exercise.update` / `exercise.delete`；Word 导入记录 `exercise.import`（含导入/跳过/失败数与模型提取关键词数）。
+
+### Word 题库导入格式（仅 .docx）
+
+- 仅支持 `.docx`（不支持旧版 `.doc`），单文件 ≤5MB，单次 ≤200 道题；损坏文件、无题目文档返回 422。
+- 每题以编号开头（`1.` / `1、` / `(1)` / `第1题`），选项以 `A.` `B.` 开头；`答案：`（或 `【答案】`）、`解析：`、`关键词：`、`难度：` 为指令行。
+- 题型可写 `（单选题）` 等标记，也可省略由规则推断：有选项且单字母答案 → 单选；多字母答案（`AC`/`A、C`）→ 多选；无选项且答案为 正确/错误/对/错/√/× → 判断；其余无选项 → 简答。
+- 简答题可不写 `关键词：`，仍会导入；确认导入时调用本地 Ollama 为缺关键词的简答题提取关键词（返回 `keywords_source=llm`），模型不可用时照样导入（`keywords_source=none`），作答时按模型语义或相似度判分。
+- 同一文档内或与原题库重复的题干标记为 `duplicate/skipped` 跳过；结构错误题目标记 `error/failed` 并给出原因，不影响其余题目导入。
+- 配置项：`OLLAMA_BASE_URL`（Docker 内 `http://host.docker.internal:11434`）、`OLLAMA_MODEL`、`OLLAMA_TIMEOUT_SECONDS`、`OLLAMA_ENABLED`；模型不可用自动降级，不阻塞导入与答题。
 
 ## 健康检查
 

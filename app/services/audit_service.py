@@ -45,6 +45,7 @@ ACTION_KB_DELETE = "knowledge_base.delete"
 ACTION_EXERCISE_CREATE = "exercise.create"
 ACTION_EXERCISE_UPDATE = "exercise.update"
 ACTION_EXERCISE_DELETE = "exercise.delete"
+ACTION_EXERCISE_IMPORT = "exercise.import"
 
 SENSITIVE_KEYS = {
     "password",

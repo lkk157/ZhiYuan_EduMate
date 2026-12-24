@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     auto_review_enabled: bool = True
     seed_demo_password: str = "EduMate@2026"
 
+    # Local Ollama LLM used to assist short-answer keyword extraction and grading.
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5:7b-instruct-q4_K_M"
+    ollama_timeout_seconds: int = 60
+    ollama_enabled: bool = True
+
     @model_validator(mode="after")
     def _validate_production_secrets(self) -> Settings:
         if self.app_env.lower() == "production":
