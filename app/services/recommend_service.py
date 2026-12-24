@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import timedelta
 from typing import Any
 
@@ -10,14 +11,21 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.cache import cache_get_json, cache_set_json
+from app.core.config import get_settings
 from app.core.errors import ValidationError
 from app.db.base import utc_now
 from app.db.models.course import (
     COURSE_STATUS_APPROVED,
     Course,
     CourseEnrollment,
+    Knowledge,
 )
 from app.db.models.knowledge_base import KB_STATUS_ACTIVE, KnowledgeBase
+from app.db.models.mastery import (
+    EVENT_MATERIAL_COMPLETE,
+    KnowledgeMastery,
+    LearningEvent,
+)
 from app.db.models.material import (
     INDEX_STATUS_INDEXED,
     MATERIAL_SCOPE_COURSE,
@@ -29,10 +37,28 @@ from app.db.models.material import (
 )
 from app.db.models.qa import QARecord
 from app.db.models.rbac import User
+from app.db.models.recommend import (
+    EXCLUDING_FEEDBACK,
+    FEEDBACK_ACTIONS,
+    RecommendLog,
+)
 from app.schemas.course import course_out
 from app.schemas.material import material_list_out
 from app.services import course_service, mastery_service
 from app.services.material_service import MATERIAL_LOAD, ensure_material_access, get_material
+from app.services.recommend_ranker import (
+    CHANNEL_HOT,
+    CHANNEL_LABELS,
+    CHANNEL_PERSONAL,
+    CHANNEL_SAME_CHAPTER,
+    CHANNEL_SIMILAR,
+    CHANNEL_WEAK,
+    VARIANT_TREATMENT,
+    assign_variant,
+    diversify,
+    merge_candidates,
+    rank_candidates,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +286,249 @@ async def _similar(
     ]
 
 
+def _variant_for(user: User) -> str:
+    settings = get_settings()
+    return assign_variant(
+        user.id,
+        enabled=settings.recommend_ab_enabled,
+        treatment_percent=settings.recommend_ab_treatment_percent,
+    )
+
+
+async def _feedback_states(db: AsyncSession, user: User) -> tuple[set[int], set[int]]:
+    """Materials the student dismissed, and materials already completed."""
+    hidden_rows = await db.scalars(
+        select(RecommendLog.material_id).where(
+            RecommendLog.student_id == user.id,
+            RecommendLog.feedback.in_(tuple(sorted(EXCLUDING_FEEDBACK))),
+        )
+    )
+    completed_rows = await db.scalars(
+        select(LearningEvent.material_id).where(
+            LearningEvent.student_id == user.id,
+            LearningEvent.event_type == EVENT_MATERIAL_COMPLETE,
+            LearningEvent.material_id.is_not(None),
+        )
+    )
+    return {int(row) for row in hidden_rows}, {int(row) for row in completed_rows}
+
+
+def _base_candidate(
+    payload: dict[str, Any], *, channel: str, relevance: float, reason: str
+) -> dict[str, Any]:
+    return {
+        "material_id": int(payload["id"]),
+        "course_id": payload.get("course_id"),
+        "knowledge_id": payload.get("knowledge_id"),
+        "channel": channel,
+        "channels": [channel],
+        "relevance": relevance,
+        "popularity": int(payload.get("view_count") or 0)
+        + int(payload.get("download_count") or 0) * 2,
+        "created_at": payload.get("created_at"),
+        "reason": reason,
+        "material": payload,
+    }
+
+
+async def _weak_candidates(
+    db: AsyncSession,
+    user: User,
+    *,
+    course_id: int | None,
+    excluded: set[int],
+) -> list[dict[str, Any]]:
+    """Materials linked to knowledge points the student is still weak at."""
+    stmt = (
+        select(KnowledgeMastery, Knowledge)
+        .join(Knowledge, Knowledge.id == KnowledgeMastery.knowledge_id)
+        .join(Course, Course.id == Knowledge.course_id)
+        .join(
+            CourseEnrollment,
+            and_(
+                CourseEnrollment.course_id == Course.id,
+                CourseEnrollment.student_id == user.id,
+            ),
+        )
+        .where(
+            KnowledgeMastery.student_id == user.id,
+            KnowledgeMastery.mastery < mastery_service.MASTERY_WEAK_THRESHOLD,
+            or_(
+                KnowledgeMastery.attempt_count > 0,
+                KnowledgeMastery.study_count > 0,
+            ),
+            Course.status == COURSE_STATUS_APPROVED,
+        )
+    )
+    if course_id is not None:
+        stmt = stmt.where(Course.id == course_id)
+    rows = (await db.execute(stmt)).all()
+    weak: dict[int, tuple[float, str]] = {
+        int(knowledge.id): (float(row.mastery), knowledge.name) for row, knowledge in rows
+    }
+    if not weak:
+        return []
+
+    materials = await db.scalars(
+        _visible_query(user)
+        .where(Material.knowledge_id.in_(list(weak)))
+        .order_by(
+            Material.view_count.desc(),
+            Material.download_count.desc(),
+            Material.id.desc(),
+        )
+        .limit(30)
+    )
+    threshold = mastery_service.MASTERY_WEAK_THRESHOLD
+    candidates: list[dict[str, Any]] = []
+    for material in materials:
+        if material.id in excluded or material.knowledge_id not in weak:
+            continue
+        mastery, knowledge_name = weak[material.knowledge_id]
+        relevance = max(0.0, min(1.0, (threshold - mastery) / threshold))
+        reason = f"薄弱知识点 · 「{knowledge_name}」掌握度 {round(mastery * 100)}%，建议优先巩固"
+        candidates.append(
+            _base_candidate(
+                material_list_out(material, management=False),
+                channel=CHANNEL_WEAK,
+                relevance=relevance,
+                reason=reason,
+            )
+        )
+    return candidates
+
+
+async def _personal_candidates(
+    db: AsyncSession,
+    user: User,
+    *,
+    excluded: set[int],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Indexed materials from the student's own knowledge bases."""
+    rows = await db.scalars(
+        select(Material)
+        .join(KnowledgeBase, Material.knowledge_base_id == KnowledgeBase.id)
+        .options(*MATERIAL_LOAD)
+        .where(
+            Material.scope == MATERIAL_SCOPE_PERSONAL,
+            Material.owner_id == user.id,
+            Material.status == MATERIAL_STATUS_APPROVED,
+            Material.index_status == INDEX_STATUS_INDEXED,
+            KnowledgeBase.status == KB_STATUS_ACTIVE,
+        )
+        .order_by(Material.created_at.desc(), Material.id.desc())
+        .limit(max(limit * 2, 10))
+    )
+    candidates: list[dict[str, Any]] = []
+    for material in rows:
+        if material.id in excluded:
+            continue
+        payload = material_list_out(material, management=False)
+        kb_name = payload.get("knowledge_base_name") or "个人知识库"
+        candidates.append(
+            _base_candidate(
+                payload,
+                channel=CHANNEL_PERSONAL,
+                relevance=1.0,
+                reason=f"个人知识库 · 来自「{kb_name}」",
+            )
+        )
+    return candidates
+
+
+async def _personalized_items(
+    db: AsyncSession,
+    user: User,
+    *,
+    variant: str,
+    course_id: int | None,
+    seed: Material | None,
+    hot: list[dict[str, Any]],
+    same_chapter: list[dict[str, Any]],
+    similar: list[dict[str, Any]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    hidden_ids, completed_ids = await _feedback_states(db, user)
+    excluded = hidden_ids | completed_ids
+    if seed is not None:
+        excluded.add(seed.id)
+
+    candidates: list[dict[str, Any]] = []
+    for legacy_channel, items in (
+        (CHANNEL_HOT, hot),
+        (CHANNEL_SIMILAR, similar),
+        (CHANNEL_SAME_CHAPTER, same_chapter),
+    ):
+        for item in items:
+            if item["id"] in excluded:
+                continue
+            candidates.append(
+                _base_candidate(
+                    item,
+                    channel=legacy_channel,
+                    relevance=1.0,
+                    reason=item.get("reason") or "",
+                )
+            )
+
+    # Control (A) keeps the popularity-based channels only; treatment (B) adds
+    # weak-knowledge and personal-library recall plus the multi-channel boost.
+    if variant == VARIANT_TREATMENT:
+        candidates.extend(await _weak_candidates(db, user, course_id=course_id, excluded=excluded))
+        if course_id is None:
+            candidates.extend(await _personal_candidates(db, user, excluded=excluded, limit=limit))
+
+    merged = merge_candidates(candidates)
+    ranked = rank_candidates(merged, variant=variant, now=utc_now())
+    selected = diversify(ranked, limit)
+
+    items: list[dict[str, Any]] = []
+    for index, candidate in enumerate(selected, start=1):
+        payload = dict(candidate["material"])
+        payload.update(
+            {
+                "kind": candidate["channel"],
+                "channel": candidate["channel"],
+                "channel_label": CHANNEL_LABELS.get(candidate["channel"], candidate["channel"]),
+                "channels": list(candidate["channels"]),
+                "reason": candidate["reason"],
+                "score": float(candidate["score"]),
+                "rank": index,
+            }
+        )
+        items.append(payload)
+    return items
+
+
+async def _log_recommendations(
+    db: AsyncSession,
+    user: User,
+    *,
+    request_id: str,
+    variant: str,
+    items: list[dict[str, Any]],
+) -> None:
+    if not items:
+        return
+    for item in items:
+        db.add(
+            RecommendLog(
+                student_id=user.id,
+                request_id=request_id,
+                variant=variant,
+                material_id=item["id"],
+                course_id=item.get("course_id"),
+                knowledge_id=item.get("knowledge_id"),
+                channel=item["channel"],
+                rank=int(item.get("rank") or 0),
+                score=float(item.get("score") or 0.0),
+                reason=str(item.get("reason") or "")[:255],
+            )
+        )
+    await db.commit()
+
+
 async def get_recommendations(
     db: AsyncSession,
     user: User,
@@ -268,7 +537,7 @@ async def get_recommendations(
     material_id: int | None = None,
     limit: int = RECOMMEND_DEFAULT_LIMIT,
 ) -> dict[str, Any]:
-    """Hot, same-chapter and similar materials with human-readable reasons."""
+    """Legacy recall groups plus the personalized v2 ranked list."""
     limit = _clamp_limit(limit)
     if course_id is not None:
         await course_service.get_accessible_course(db, user, course_id)
@@ -301,6 +570,22 @@ async def get_recommendations(
         *(item["id"] for item in same_chapter),
         *(item["id"] for item in similar),
     }
+
+    variant = _variant_for(user)
+    request_id = uuid.uuid4().hex
+    items = await _personalized_items(
+        db,
+        user,
+        variant=variant,
+        course_id=course_id,
+        seed=seed,
+        hot=hot,
+        same_chapter=same_chapter,
+        similar=similar,
+        limit=limit,
+    )
+    await _log_recommendations(db, user, request_id=request_id, variant=variant, items=items)
+
     return {
         "seed": _seed_brief(seed) if seed is not None else None,
         "groups": {
@@ -309,6 +594,57 @@ async def get_recommendations(
             "similar": similar,
         },
         "total": len(unique_ids),
+        "items": items,
+        "variant": variant,
+        "request_id": request_id,
+    }
+
+
+async def record_recommend_feedback(
+    db: AsyncSession,
+    user: User,
+    *,
+    material_id: int,
+    action: str,
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    """Store a click / like / dislike on a recommended material."""
+    if action not in FEEDBACK_ACTIONS:
+        raise ValidationError("不支持的反馈类型")
+    material = await get_material(db, material_id)
+    await ensure_material_access(db, material, user)
+
+    stmt = select(RecommendLog).where(
+        RecommendLog.student_id == user.id,
+        RecommendLog.material_id == material.id,
+    )
+    if request_id:
+        stmt = stmt.where(RecommendLog.request_id == request_id)
+    log = await db.scalar(stmt.order_by(RecommendLog.id.desc()).limit(1))
+    now = utc_now()
+    if log is None:
+        log = RecommendLog(
+            student_id=user.id,
+            request_id=request_id or uuid.uuid4().hex,
+            variant="",
+            material_id=material.id,
+            course_id=material.course_id,
+            knowledge_id=material.knowledge_id,
+            channel="manual",
+            rank=0,
+            score=0.0,
+            reason=None,
+        )
+        db.add(log)
+    log.feedback = action
+    log.feedback_at = now
+    await db.commit()
+    await db.refresh(log)
+    return {
+        "material_id": material.id,
+        "action": action,
+        "request_id": log.request_id,
+        "feedback_at": now.isoformat(),
     }
 
 
@@ -374,6 +710,9 @@ async def student_home(db: AsyncSession, user: User) -> dict[str, Any]:
             "seed": recommendations["seed"],
             "same_chapter": recommendations["groups"]["same_chapter"],
             "similar": recommendations["groups"]["similar"],
+            "items": recommendations["items"],
+            "variant": recommendations["variant"],
+            "request_id": recommendations["request_id"],
         },
         "recent_personal": recent_personal,
     }

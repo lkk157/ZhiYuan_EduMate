@@ -125,10 +125,19 @@ JWT 载荷包含 `sub/ver/role/iat/exp`；角色变更或改密会递增 `token_
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/recommendations` | 已选课程热门/同章节/相似推荐及理由 |
-| GET | `/home/overview` | 学生首页聚合 |
+| GET | `/recommendations` | 旧版分组（`groups.hot/same_chapter/similar`）+ 个性化列表 `items`、`variant`、`request_id` |
+| POST | `/recommendations/feedback` | 推荐反馈：`{material_id, action: click/like/dislike, request_id?}` |
+| GET | `/home/overview` | 学生首页聚合（`recommendations.items/variant/request_id` 同步返回） |
 
-推荐只使用已选、已发布且 `index_status=indexed` 的课程资料。热门列表使用 Redis 缓存，Redis 故障自动降级。
+推荐只使用已选、已发布且 `index_status=indexed` 的课程资料，以及学生本人已索引的个人知识库资料。热门列表使用 Redis 缓存，Redis 故障自动降级。
+
+个性化 v2：
+
+- **召回渠道**：`hot` 热门、`same_chapter` 同章节、`similar` 相似、`weak_knowledge` 薄弱知识点（掌握度 <40% 且已有学习/答题记录）、`personal` 个人知识库；排除本人已标记学完、已点“不感兴趣”和当前种子资料。
+- **排序与多样性**：规则打分（渠道权重 45/34/30/26/20 + 相关度 + 对数热度 + 30 天新鲜度 + 实验组多渠道加成），同分按资料 ID 升序；随后按“同课程最多 2 条”贪心重排。
+- **A/B**：按学生 ID 稳定分桶，默认 50% 对照（A：仅 `hot/same_chapter/similar`）与 50% 实验（B：额外启用 `weak_knowledge`、`personal` 与多渠道加成）；`RECOMMEND_AB_ENABLED`、`RECOMMEND_AB_TREATMENT_PERCENT` 可调。
+- **日志与反馈**：每次请求按展示项写入 `recommend_logs`（`request_id/variant/channel/rank/score/reason`）；`click` 记录点击，`like` 记录正向反馈，`dislike` 使该资料不再出现在后续推荐中。
+- 响应项包含 `channel/channel_label/channels/reason/score/rank`；每位学生仅可访问已选课程与本人资料，越权返回 403。
 
 ## 题库与练习
 

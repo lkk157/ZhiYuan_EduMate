@@ -1,6 +1,6 @@
 # EduMate 项目流程（唯一事实源）
 
-> 版本：v1.15（2026-12-24）
+> 版本：v1.16（2026-12-24）
 > 适用：本科毕业设计 · 双服务架构
 > 说明：本文档由批准后的实施计划落库，是项目阶段、产物、测试门禁与验收标准的唯一事实源。
 > 每个小阶段完成后，必须更新本文档的状态、产物、测试结果与提交哈希，并随 Git 提交。
@@ -50,7 +50,7 @@
 | P2.1.1 | 题库按课程分类与 Word 导入（本地模型辅助） | 已完成 | `309aa5c` · `feat(exercise): course-based bank, word import and local LLM assistance` |
 | P2.1.2 | 教师课程管理删除课程 | 已完成 | `6c7d64b` · `feat(course): delete course with cascade cleanup and RAG sync` |
 | P2.2 | 行为采集与掌握度 | 已完成 | `11819cd` · `feat(mastery): learning events and knowledge mastery` |
-| P2.3 | 个性化推荐 v2 | 待开始 | — |
+| P2.3 | 个性化推荐 v2 | 已完成 | 待记录 · `feat(recommend): personalized recall, ranking and explanations` |
 | P2.4 | 知识图谱与学习路径 | 待开始 | — |
 | P2.5 | 教师学情看板 | 待开始 | — |
 | P2.6 | 管理员高级治理 | 待开始 | — |
@@ -351,9 +351,16 @@
 
 ### P2.3 个性化推荐 v2
 
-- 召回（薄弱知识点、热门、同章节、相似，限定已选课程与个人知识库）→ 规则排序 → 多样性重排 → 理由模板；`recommend_logs`；A/B 读取；首页个性化与反馈。
-- 测试：召回集合、排序稳定、多样性、理由、冷启动、A/B 分流。
-- 提交：`feat(recommend): personalized recall, ranking and explanations`
+- **交付**：
+  - 新表 `recommend_logs`（student_id、request_id、variant、material_id、course_id、knowledge_id、channel、rank、score、reason、feedback、feedback_at；`(student_id, request_id, material_id)` 唯一）；迁移 `c4d5e6f7a8b9`。
+  - 排序引擎 `app/services/recommend_ranker.py`（纯函数）：`assign_variant` 按学生 ID 稳定分桶；`merge_candidates` 按渠道优先级合并多渠道命中；`score_candidate` 规则打分（渠道权重 薄弱 45 / 相似 34 / 个人 30 / 同章节 26 / 热门 20 × 相关度 + 对数热度 10 + 30 天新鲜度 8 + 实验组多渠道加成 4）；`rank_candidates` 同分按资料 ID 稳定排序；`diversify` 按同课程最多 2 条贪心重排。
+  - 召回渠道（限定已选且已发布课程与本人个人知识库）：`hot`、`same_chapter`、`similar`、`weak_knowledge`（掌握度 <40% 且已有答题/学习记录，按薄弱程度提升相关度）、`personal`（本人已索引个人资料）；统一排除已标记学完资料、已 `dislike` 资料与种子资料；未发布、未索引、未选课程资料不会进入候选。
+  - 接口：`GET /recommendations` 保留旧版 `seed/groups/total` 并新增 `items`（含 `channel/channel_label/channels/reason/score/rank`）、`variant`、`request_id`，每次请求按展示项写入 `recommend_logs`；`POST /recommendations/feedback`（`click/like/dislike`，`dislike` 后永久排除，缺日志时补写手动日志，需学生权限与资料可见性）；`GET /home/overview` 的 `recommendations` 同步返回 `items/variant/request_id`，旧版 `stats.recommendation_count` 口径保持不变。
+  - A/B：默认 `RECOMMEND_AB_ENABLED=true`、`RECOMMEND_AB_TREATMENT_PERCENT=50`；A 组仅使用热门/同章节/相似渠道，B 组额外启用薄弱知识点与个人知识库召回及多渠道加成；分组随响应和日志返回。
+  - 前端：学生首页「为你推荐」新增「个性化推荐」列表（渠道标签、课程/知识库、理由、推荐度分数），支持点击记录 `click`、「有用」与「不感兴趣」（移出当前列表并后续排除）；原有热门与同章节/相似分组保留。
+- **测试**：后端 `pytest`：**189 passed, 1 skipped**（新增 `tests/unit/test_recommend_ranker.py` 8 个分桶/合并/排序/多样性/新鲜度/标签单测与 `tests/integration/test_recommend_v2.py` 5 个集成测试：薄弱召回与日志、A/B 渠道差异、反馈排除与记录、冷启动与学完排除、首页个性化透出）；`ruff check` / `ruff format --check`：通过；前端 `npm run test:unit -- --run`：**26 个测试文件 / 61 个测试通过**（更新 `StudentHomeView.spec.js` 覆盖个性化列表、点击/有用/不感兴趣反馈）；`npm run build`：成功。
+- **验证**：迁移在临时 SQLite 验证 upgrade/downgrade（`recommend_logs` 表与 8 个索引创建/删除正常）；本地 MySQL `alembic upgrade head` 到 `c4d5e6f7a8b9`；同步代码至 `edumate-api` 容器并重建镜像，`edumate-web` 更新前端产物；真实 HTTP 冒烟（8080 API）：学生答错知识点习题变薄弱 → B 组返回 `weak_knowledge` 置顶并写入日志；A 组不含薄弱/个人渠道；个人资料可被 B 组召回；点击/有用/不感兴趣反馈生效且不感兴趣后不再推荐；已学完资料被排除；新学生冷启动返回空列表；教师调用反馈返回 403。
+- **提交**：`feat(recommend): personalized recall, ranking and explanations`
 
 ### P2.4 知识图谱与学习路径
 
@@ -419,3 +426,4 @@
 | 2026-12-24 | v1.13 | P2.1.1 题库增强：学生/教师按课程类目进入；新增课程总览接口；Word（.docx）题库导入（模板下载、解析预览、确认导入、重复跳过、逐题错误、审计 `exercise.import`）；简答关键词可空；接入本地 Ollama 辅助关键词提取与语义判分（不可用自动降级相似度）；作答后保留原题选项并标注我的选择/正确答案；Vite 代理支持 `VITE_API_PROXY_TARGET` |
 | 2026-12-24 | v1.14 | P2.1.2 课程删除：教师课程管理新增删除按钮与 `DELETE /courses/{id}`；待审核课程锁定、有学生加入需名称确认、索引中拒绝；级联清理章节/知识点/选课/资料与 RAG 向量/习题/答题记录并清理上传文件，问答记录保留；RAG 失败 502 不落库；审计 `course.delete` |
 | 2026-12-24 | v1.15 | 完成 P2.2 行为采集与掌握度：新增 `learning_events` 与 `knowledge_mastery` 迁移；采集资料浏览/下载/完成、习题作答、问答行为并幂等去重；简化 BKT + 完成资料规则提升 + 冷启动先验 25%；新增 `GET /mastery`、`POST /materials/{id}/complete`，资料列表返回 `completed_by_me`，学生首页接入 `average_mastery`；前端新增「学习掌握度」页、资料「标记学完」与首页掌握度统计卡 |
+| 2026-12-24 | v1.16 | 完成 P2.3 个性化推荐 v2：新增 `recommend_logs` 迁移；`recommend_ranker` 纯函数实现薄弱知识点/热门/同章节/相似/个人知识库五路召回合并、规则打分、同课程最多 2 条多样性重排与 A/B 分桶；`GET /recommendations` 增加 `items/variant/request_id` 并写展示日志；新增 `POST /recommendations/feedback`（点击/有用/不感兴趣，不感兴趣永久排除）；排除已学完资料；首页「为你推荐」新增个性化列表与反馈按钮 |

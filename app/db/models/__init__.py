@@ -12,6 +12,7 @@ from app.db.models.mastery import KnowledgeMastery, LearningEvent
 from app.db.models.material import Material, MaterialView
 from app.db.models.qa import QARecord
 from app.db.models.rbac import Permission, Role, User, role_permissions
+from app.db.models.recommend import RecommendLog
 
 __all__ = [
     "AnswerRecord",
@@ -28,6 +29,7 @@ __all__ = [
     "MaterialView",
     "Permission",
     "QARecord",
+    "RecommendLog",
     "Role",
     "User",
     "role_permissions",

@@ -9,6 +9,7 @@ from app.api.deps import require_role
 from app.core.errors import success
 from app.db.models.rbac import ROLE_STUDENT, User
 from app.db.session import get_db
+from app.schemas.recommend import RecommendFeedbackRequest
 from app.services import recommend_service
 
 router = APIRouter(tags=["recommend"])
@@ -34,6 +35,22 @@ async def get_recommendations(
         limit=limit,
     )
     return success(data)
+
+
+@router.post("/recommendations/feedback")
+async def submit_recommend_feedback(
+    body: RecommendFeedbackRequest,
+    user: User = Depends(require_role(ROLE_STUDENT)),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    data = await recommend_service.record_recommend_feedback(
+        db,
+        user,
+        material_id=body.material_id,
+        action=body.action,
+        request_id=body.request_id,
+    )
+    return success(data, "已记录反馈")
 
 
 @router.get("/home/overview")

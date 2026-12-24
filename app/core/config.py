@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     auto_review_enabled: bool = True
     seed_demo_password: str = "EduMate@2026"
 
+    # Personalized recommendation v2 A/B experiment (B = treatment).
+    recommend_ab_enabled: bool = True
+    recommend_ab_treatment_percent: int = 50
+
     # Local Ollama LLM used to assist short-answer keyword extraction and grading.
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "qwen2.5:7b-instruct-q4_K_M"

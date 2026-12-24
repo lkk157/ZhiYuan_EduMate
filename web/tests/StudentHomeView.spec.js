@@ -7,13 +7,14 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 vi.mock('@/api/home', () => ({
   getStudentHome: vi.fn(),
+  sendRecommendFeedback: vi.fn(),
 }))
 
 vi.mock('@/api/material', () => ({
   markMaterialViewed: vi.fn(),
 }))
 
-import { getStudentHome } from '@/api/home'
+import { getStudentHome, sendRecommendFeedback } from '@/api/home'
 import { markMaterialViewed } from '@/api/material'
 import { useAuthStore } from '@/stores/auth'
 import HomeView from '@/views/student/HomeView.vue'
@@ -56,6 +57,24 @@ function homePayload() {
       ],
       recommendations: {
         seed: { id: 11, title: '监督学习讲义' },
+        variant: 'B',
+        request_id: 'req-v2-1',
+        items: [
+          {
+            id: 14,
+            title: '薄弱知识点专练',
+            file_type: '.pdf',
+            course_id: 1,
+            course_title: '人工智能基础入门',
+            channel: 'weak_knowledge',
+            channel_label: '薄弱知识点',
+            channels: ['weak_knowledge', 'hot'],
+            reason: '薄弱知识点 · 「监督学习」掌握度 32%，建议优先巩固',
+            score: 53.9,
+            rank: 1,
+            view_count: 6,
+          },
+        ],
         same_chapter: [
           {
             id: 12,
@@ -130,8 +149,10 @@ describe('StudentHomeView', () => {
   beforeEach(() => {
     getStudentHome.mockReset()
     markMaterialViewed.mockReset()
+    sendRecommendFeedback.mockReset()
     getStudentHome.mockResolvedValue(homePayload())
     markMaterialViewed.mockResolvedValue({ code: 0, data: { view_count: 13 } })
+    sendRecommendFeedback.mockResolvedValue({ code: 0, data: { action: 'like' } })
   })
 
   it('renders courses, hot materials and reasoned recommendations', async () => {
@@ -153,6 +174,42 @@ describe('StudentHomeView', () => {
     expect(text).toContain('平均掌握度')
     expect(text).toContain('41%')
     expect(text).toContain('已评估 2/4 个知识点')
+    expect(text).toContain('个性化推荐')
+    expect(text).toContain('薄弱知识点专练')
+    expect(text).toContain('掌握度 32%')
+  })
+
+  it('records click, like and dislike feedback on personalized items', async () => {
+    const { wrapper } = await mountHome()
+
+    const actions = wrapper.findAll('.personalized-actions button')
+    expect(actions.length).toBe(2)
+    await actions[0].trigger('click')
+    await flushPromises()
+    expect(sendRecommendFeedback).toHaveBeenCalledWith({
+      material_id: 14,
+      action: 'like',
+      request_id: 'req-v2-1',
+    })
+    expect(wrapper.text()).toContain('已标记有用')
+
+    await wrapper.find('.personalized-row .recommend-row').trigger('click')
+    await flushPromises()
+    expect(sendRecommendFeedback).toHaveBeenCalledWith({
+      material_id: 14,
+      action: 'click',
+      request_id: 'req-v2-1',
+    })
+    expect(markMaterialViewed).toHaveBeenCalledWith(14)
+
+    await actions[1].trigger('click')
+    await flushPromises()
+    expect(sendRecommendFeedback).toHaveBeenCalledWith({
+      material_id: 14,
+      action: 'dislike',
+      request_id: 'req-v2-1',
+    })
+    expect(wrapper.text()).not.toContain('薄弱知识点专练')
   })
 
   it('records a view before opening a recommended material', async () => {

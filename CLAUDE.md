@@ -38,6 +38,7 @@
 - 本地 Ollama 仅作辅助：`OLLAMA_BASE_URL/OLLAMA_MODEL/OLLAMA_TIMEOUT_SECONDS/OLLAMA_ENABLED`；模型不可用必须静默降级。导入时缺关键词的简答题尝试由模型提取关键词；作答时无关键词的简答题优先模型语义判分，失败回退参考答案相似度。提交响应返回 `grading_source`（`exact/keyword/llm/similarity`）与 `grading_feedback`。
 - 学生/教师题库入口为课程类目页：`/student/practice` → `/student/practice/:courseId`、`/teacher/exercises` → `/teacher/exercises/:courseId`。
 - 掌握度与行为采集：仅采集学生行为（浏览/下载资料按天去重、完成资料一次、提交习题一次、AI 问答一次），写入 `learning_events` 并以 `(student_id, dedup_key)` 幂等；`knowledge_mastery` 以 `(student_id, knowledge_id)` 唯一，简化 BKT 先验 0.25/学习 0.10/失误 0.15/猜测 0.25，完成资料按规则小幅提升，未评估默认 0.25 且 `observed=false`；课程删除级联清理；学生接口 `GET /mastery`、`POST /materials/{id}/complete`。
+- 个性化推荐 v2：`app/services/recommend_ranker.py` 纯函数负责渠道权重打分、多渠道合并、同课程最多 2 条的多样性重排与稳定 A/B 分桶（`RECOMMEND_AB_ENABLED/RECOMMEND_AB_TREATMENT_PERCENT`，A 组仅热门/同章节/相似，B 组增加薄弱知识点与个人知识库召回）；每次请求写入 `recommend_logs`（`request_id/variant/channel/rank/score/reason`），`POST /recommendations/feedback` 记录 `click/like/dislike`，`dislike` 永久排除该资料；排除已学完资料；响应同时保留旧版 `groups.hot/same_chapter/similar` 以兼容前端。`GET /recommendations` 返回 `items/variant/request_id`，`GET /home/overview` 的 `recommendations` 同步包含 `items/variant/request_id`。
 - Docker 部署：`deploy/Dockerfile.api`、`deploy/Dockerfile.web`、`deploy/nginx.conf`、`docker-compose.yml`；上传文件使用 `uploads_data` 卷。
 
 ## 常用命令

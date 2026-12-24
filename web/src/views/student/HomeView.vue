@@ -12,7 +12,7 @@ import {
   Star,
 } from '@element-plus/icons-vue'
 
-import { getStudentHome } from '@/api/home'
+import { getStudentHome, sendRecommendFeedback } from '@/api/home'
 import { markMaterialViewed } from '@/api/material'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
@@ -36,7 +36,14 @@ function emptyHome() {
     },
     courses: [],
     hot: [],
-    recommendations: { seed: null, same_chapter: [], similar: [] },
+    recommendations: {
+      seed: null,
+      same_chapter: [],
+      similar: [],
+      items: [],
+      variant: null,
+      request_id: null,
+    },
     recent_personal: [],
   }
 }
@@ -105,6 +112,9 @@ const hasCourses = computed(() => home.value.courses.length > 0)
 const hasRecommendations = computed(
   () => home.value.recommendations.same_chapter.length > 0 || home.value.recommendations.similar.length > 0,
 )
+const hasAnyRecommendation = computed(
+  () => home.value.recommendations.items.length > 0 || hasRecommendations.value,
+)
 
 const tips = [
   '先浏览课程章节，再向 AI 学伴提问，答案会附带资料引用。',
@@ -121,6 +131,9 @@ async function load() {
       seed: null,
       same_chapter: [],
       similar: [],
+      items: [],
+      variant: null,
+      request_id: null,
       ...(body?.data?.recommendations || {}),
     }
   } catch (error) {
@@ -138,6 +151,42 @@ async function openMaterial(item) {
   }
   if (item.course_id) {
     router.push(`/student/courses/${item.course_id}`)
+  } else {
+    router.push('/student/knowledge-bases')
+  }
+}
+
+async function openPersonalized(item) {
+  try {
+    await sendRecommendFeedback({
+      material_id: item.id,
+      action: 'click',
+      request_id: home.value.recommendations.request_id || undefined,
+    })
+  } catch {
+    // Feedback is best effort; opening the material must still work.
+  }
+  await openMaterial(item)
+}
+
+async function sendFeedback(item, action) {
+  try {
+    await sendRecommendFeedback({
+      material_id: item.id,
+      action,
+      request_id: home.value.recommendations.request_id || undefined,
+    })
+    if (action === 'dislike') {
+      home.value.recommendations.items = home.value.recommendations.items.filter(
+        (row) => row.id !== item.id,
+      )
+      ElMessage.success('已减少此类推荐')
+    } else if (action === 'like') {
+      item.feedback = 'like'
+      ElMessage.success('感谢反馈')
+    }
+  } catch (error) {
+    ElMessage.error(error?.message || '提交反馈失败')
   }
 }
 
@@ -277,6 +326,52 @@ onMounted(load)
         <span v-else class="section-note">浏览资料后自动更新</span>
       </div>
 
+      <div v-if="home.recommendations.items.length" class="personalized-panel">
+        <div class="personalized-title">
+          <strong>个性化推荐</strong>
+          <span>综合掌握度、学习行为与热门程度排序，可反馈调整后续推荐</span>
+        </div>
+        <div
+          v-for="item in home.recommendations.items"
+          :key="item.id"
+          class="personalized-row"
+        >
+          <button
+            type="button"
+            class="recommend-row"
+            @click="openPersonalized(item)"
+          >
+            <span class="file-badge">{{ fileTypeLabel(item.file_type) }}</span>
+            <span class="material-main">
+              <strong>{{ item.title }}</strong>
+              <small>
+                {{ item.channel_label || '为你推荐' }} ·
+                {{ item.course_title || item.knowledge_base_name || '个人知识库' }}
+              </small>
+              <em>{{ item.reason }}</em>
+            </span>
+            <span class="recommend-meta">
+              <span>{{ item.score }} 分</span>
+              <small>推荐度</small>
+            </span>
+          </button>
+          <div class="personalized-actions">
+            <el-button
+              size="small"
+              text
+              type="primary"
+              :disabled="item.feedback === 'like'"
+              @click="sendFeedback(item, 'like')"
+            >
+              {{ item.feedback === 'like' ? '已标记有用' : '有用' }}
+            </el-button>
+            <el-button size="small" text @click="sendFeedback(item, 'dislike')">
+              不感兴趣
+            </el-button>
+          </div>
+        </div>
+      </div>
+
       <div v-if="hasRecommendations" class="recommend-grid">
         <div
           v-for="group in recommendationGroups"
@@ -308,7 +403,7 @@ onMounted(load)
         </div>
       </div>
 
-      <div v-else class="empty-state compact">
+      <div v-else-if="!hasAnyRecommendation" class="empty-state compact">
         <div class="empty-icon"><el-icon><Star /></el-icon></div>
         <h3>推荐正在准备</h3>
         <p>
@@ -706,6 +801,54 @@ onMounted(load)
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   margin-top: 18px;
+}
+
+.personalized-panel {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid #e3eefc;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f8fbff, #f3f8ff);
+}
+
+.personalized-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.personalized-title strong {
+  font-size: 14px;
+}
+
+.personalized-title span {
+  color: var(--em-text-muted);
+  font-size: 11px;
+}
+
+.personalized-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.personalized-row .recommend-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.personalized-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.personalized-actions :deep(.el-button) {
+  margin-left: 0;
 }
 
 .recommend-group {
