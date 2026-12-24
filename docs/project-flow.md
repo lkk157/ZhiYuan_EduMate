@@ -45,7 +45,7 @@
 | P1.8 | 基础推荐与学生首页（已选课程） | 已完成 | `30a4aae` · `feat(recommend): recommendations for enrolled courses and student home` |
 | P1.9 | 部署、种子数据与阶段一验收 | 已完成 | `545ad12` · `chore(release): phase 1 deployment, demo data and acceptance docs` |
 | P1.9.1 | 软删除同步 RAG 文档删除 | 已完成 | `20e8d4f` · `feat(material): sync RAG document deletion on soft delete` |
-| P1.10 | 阶段一收尾：前端阶段残留清理与教师首页 | 已完成 | 待记录 |
+| P1.10 | 阶段一收尾：前端阶段残留清理与教师首页 | 已完成 | `f006384` · `chore(phase1): clean up stage leftovers and wire teacher home` |
 | P2.1 | 题库与答题 | 待开始 | — |
 | P2.2 | 行为采集与掌握度 | 待开始 | — |
 | P2.3 | 个性化推荐 v2 | 待开始 | — |
