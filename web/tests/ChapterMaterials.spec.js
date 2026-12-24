@@ -13,10 +13,12 @@ vi.mock('@/api/material', () => ({
   downloadMaterial: vi.fn(),
   previewMaterial: vi.fn(),
   markMaterialViewed: vi.fn(),
+  completeMaterial: vi.fn(),
 }))
 
 import { getCourse } from '@/api/course'
 import {
+  completeMaterial,
   listMaterials,
   markMaterialViewed,
   previewMaterial,
@@ -75,6 +77,7 @@ function material(id, title, chapterId) {
     file_size: 2048,
     view_count: 3,
     download_count: 1,
+    completed_by_me: false,
   }
 }
 
@@ -113,8 +116,13 @@ describe('student course chapters', () => {
     listMaterials.mockReset()
     previewMaterial.mockReset()
     markMaterialViewed.mockReset()
+    completeMaterial.mockReset()
     previewMaterial.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }))
     markMaterialViewed.mockResolvedValue({ code: 0, data: { view_count: 1 } })
+    completeMaterial.mockResolvedValue({
+      code: 0,
+      data: { material_id: 1, completed: true, created: true, mastery_updated: 1 },
+    })
     globalThis.URL.createObjectURL = vi.fn(() => 'blob:preview')
     globalThis.URL.revokeObjectURL = vi.fn()
     getCourse.mockResolvedValue(coursePayload())
@@ -180,5 +188,32 @@ describe('student course chapters', () => {
 
     expect(previewMaterial).toHaveBeenCalledWith(1)
     expect(markMaterialViewed).toHaveBeenCalledWith(1)
+  })
+
+  it('marks a chapter material as completed', async () => {
+    listMaterials.mockResolvedValue({
+      code: 0,
+      data: {
+        items: [material(1, '监督学习讲义', 11)],
+        total: 1,
+        page: 1,
+        page_size: 100,
+      },
+    })
+    const { wrapper } = await mountAt(
+      ChapterMaterialsView,
+      '/student/courses/1/chapters/11',
+    )
+
+    const button = wrapper
+      .findAll('button')
+      .find((node) => node.text().includes('标记学完'))
+    expect(button).toBeTruthy()
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(completeMaterial).toHaveBeenCalledWith(1)
+    expect(wrapper.text()).toContain('已学完')
+    expect(document.body.textContent).toContain('1 个知识点掌握度已更新')
   })
 })

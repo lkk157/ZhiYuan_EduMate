@@ -27,7 +27,10 @@ function homePayload() {
         weekly_questions: 3,
         recommendation_count: 2,
         personal_material_count: 1,
-        average_mastery: null,
+        average_mastery: 0.41,
+        knowledge_count: 4,
+        observed_knowledge_count: 2,
+        weak_knowledge_count: 1,
       },
       courses: [
         {
@@ -147,6 +150,9 @@ describe('StudentHomeView', () => {
     expect(text).toContain('我的知识库')
     expect(text).toContain('本周问答')
     expect(text).toContain('3')
+    expect(text).toContain('平均掌握度')
+    expect(text).toContain('41%')
+    expect(text).toContain('已评估 2/4 个知识点')
   })
 
   it('records a view before opening a recommended material', async () => {
@@ -169,6 +175,9 @@ describe('StudentHomeView', () => {
           recommendation_count: 0,
           personal_material_count: 0,
           average_mastery: null,
+          knowledge_count: 0,
+          observed_knowledge_count: 0,
+          weak_knowledge_count: 0,
         },
         courses: [],
         hot: [],

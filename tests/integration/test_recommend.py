@@ -389,6 +389,9 @@ async def test_new_student_gets_empty_home_and_join_guidance(client, seeded):
         "recommendation_count": 0,
         "personal_material_count": 0,
         "average_mastery": None,
+        "knowledge_count": 0,
+        "observed_knowledge_count": 0,
+        "weak_knowledge_count": 0,
     }
 
 
@@ -443,7 +446,10 @@ async def test_home_aggregates_courses_hot_qa_and_personal_materials(
     assert data["stats"]["course_count"] == 1
     assert data["stats"]["weekly_questions"] == 1
     assert data["stats"]["personal_material_count"] == 1
-    assert data["stats"]["average_mastery"] is None
+    assert data["stats"]["average_mastery"] == 0.25
+    assert data["stats"]["knowledge_count"] >= 1
+    assert data["stats"]["observed_knowledge_count"] == 0
+    assert data["stats"]["weak_knowledge_count"] == 0
     assert data["stats"]["recommendation_count"] == 4
     assert len(data["hot"]) == 4
     assert data["recommendations"]["seed"] is None

@@ -17,6 +17,7 @@ import { markMaterialViewed } from '@/api/material'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
 import { fileTypeLabel } from '@/utils/material'
+import { formatMastery } from '@/utils/mastery'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -29,6 +30,9 @@ function emptyHome() {
       recommendation_count: 0,
       personal_material_count: 0,
       average_mastery: null,
+      knowledge_count: 0,
+      observed_knowledge_count: 0,
+      weak_knowledge_count: 0,
     },
     courses: [],
     hot: [],
@@ -47,6 +51,15 @@ const stats = computed(() => [
     hint: '已加入的课程',
     icon: 'Notebook',
     tone: 'blue',
+  },
+  {
+    label: '平均掌握度',
+    value: formatMastery(home.value.stats.average_mastery),
+    hint: home.value.stats.observed_knowledge_count
+      ? `已评估 ${home.value.stats.observed_knowledge_count}/${home.value.stats.knowledge_count} 个知识点`
+      : '答题或完成资料后更新',
+    icon: 'TrendCharts',
+    tone: 'teal',
   },
   {
     label: '本周问答',
@@ -464,7 +477,7 @@ onMounted(load)
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -503,6 +516,11 @@ onMounted(load)
 .tone-purple {
   background: #f1ecff;
   color: #7c5cff;
+}
+
+.tone-teal {
+  background: #e6f7f5;
+  color: #0d9488;
 }
 
 .stat-body {
@@ -829,7 +847,7 @@ onMounted(load)
 
 @media (max-width: 1180px) {
   .stat-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .content-grid,

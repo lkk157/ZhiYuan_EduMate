@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   ArrowLeft,
+  CircleCheck,
   Collection,
   Download,
   FolderOpened,
@@ -12,7 +13,7 @@ import {
 } from '@element-plus/icons-vue'
 
 import { getCourse } from '@/api/course'
-import { downloadMaterial, listMaterials } from '@/api/material'
+import { completeMaterial, downloadMaterial, listMaterials } from '@/api/material'
 import MaterialPreviewDialog from '@/components/MaterialPreviewDialog.vue'
 import { fileTypeLabel, formatFileSize } from '@/utils/material'
 
@@ -24,6 +25,7 @@ const course = ref(null)
 const materials = ref([])
 const previewVisible = ref(false)
 const previewItem = ref(null)
+const completingId = ref(null)
 
 const chapter = computed(() => {
   const chapterId = Number(route.params.chapterId)
@@ -79,6 +81,25 @@ async function download(material) {
     material.download_count += 1
   } catch (error) {
     ElMessage.error(error?.message || '下载资料失败')
+  }
+}
+
+async function complete(material) {
+  if (material.completed_by_me) return
+  completingId.value = material.id
+  try {
+    const body = await completeMaterial(material.id)
+    material.completed_by_me = true
+    const updated = body?.data?.mastery_updated || 0
+    if (updated) {
+      ElMessage.success(`已标记学完，${updated} 个知识点掌握度已更新`)
+    } else {
+      ElMessage.success('已标记学完')
+    }
+  } catch (error) {
+    ElMessage.error(error?.message || '标记学完失败')
+  } finally {
+    completingId.value = null
   }
 }
 
@@ -162,6 +183,26 @@ onMounted(load)
             </el-button>
             <el-button type="primary" plain :icon="Download" @click="download(material)">
               下载
+            </el-button>
+            <el-tag
+              v-if="material.completed_by_me"
+              type="success"
+              effect="light"
+              round
+              class="completed-tag"
+            >
+              <el-icon><CircleCheck /></el-icon>
+              已学完
+            </el-tag>
+            <el-button
+              v-else
+              type="success"
+              plain
+              :icon="CircleCheck"
+              :loading="completingId === material.id"
+              @click="complete(material)"
+            >
+              标记学完
             </el-button>
           </div>
         </article>
@@ -365,6 +406,15 @@ onMounted(load)
 
 .material-actions :deep(.el-button + .el-button) {
   margin-left: 0;
+}
+
+.completed-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding-inline: 12px;
 }
 
 .empty-card {

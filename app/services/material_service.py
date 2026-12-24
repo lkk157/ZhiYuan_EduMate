@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
+from typing import Any
 
 from fastapi import UploadFile
 from sqlalchemy import func, or_, select
@@ -28,6 +29,12 @@ from app.db.models.course import (
     Knowledge,
 )
 from app.db.models.knowledge_base import KB_STATUS_ACTIVE, KnowledgeBase
+from app.db.models.mastery import (
+    EVENT_MATERIAL_COMPLETE,
+    EVENT_MATERIAL_DOWNLOAD,
+    EVENT_MATERIAL_VIEW,
+    LearningEvent,
+)
 from app.db.models.material import (
     ALLOWED_MATERIAL_SUFFIXES,
     INDEX_STATUS_FAILED,
@@ -44,6 +51,7 @@ from app.db.models.material import (
     MaterialView,
 )
 from app.db.models.rbac import ROLE_ADMIN, ROLE_STUDENT, ROLE_TEACHER, User
+from app.services import mastery_service
 from app.services.audit_service import (
     ACTION_MATERIAL_APPROVE,
     ACTION_MATERIAL_AUTO_APPROVE,
@@ -607,16 +615,88 @@ async def register_view(
 ) -> int:
     if increment:
         material.view_count += 1
+    now = utc_now()
     await _touch_material_view(db, user, material)
+    if user.role.name == ROLE_STUDENT:
+        await mastery_service.record_event(
+            db,
+            student_id=user.id,
+            event_type=EVENT_MATERIAL_VIEW,
+            course_id=material.course_id,
+            material_id=material.id,
+            knowledge_id=material.knowledge_id,
+            knowledge_base_id=material.knowledge_base_id,
+            dedup_key=mastery_service.daily_dedup_key("material_view", material.id, now),
+            payload={"title": material.title, "course_id": material.course_id},
+        )
     await db.commit()
     return material.view_count
 
 
 async def register_download(db: AsyncSession, material: Material, user: User | None = None) -> None:
     material.download_count += 1
+    now = utc_now()
     if user is not None:
         await _touch_material_view(db, user, material)
+        if user.role.name == ROLE_STUDENT:
+            await mastery_service.record_event(
+                db,
+                student_id=user.id,
+                event_type=EVENT_MATERIAL_DOWNLOAD,
+                course_id=material.course_id,
+                material_id=material.id,
+                knowledge_id=material.knowledge_id,
+                knowledge_base_id=material.knowledge_base_id,
+                dedup_key=mastery_service.daily_dedup_key("material_download", material.id, now),
+                payload={"title": material.title, "course_id": material.course_id},
+            )
     await db.commit()
+
+
+async def complete_material(db: AsyncSession, user: User, material: Material) -> dict[str, Any]:
+    """Mark a material as finished; repeat calls are idempotent."""
+    if material.status == MATERIAL_STATUS_DELETED:
+        raise NotFoundError("资料不存在")
+    dedup_key = f"material_complete:{material.id}"
+    now = utc_now()
+    _, created = await mastery_service.record_event(
+        db,
+        student_id=user.id,
+        event_type=EVENT_MATERIAL_COMPLETE,
+        course_id=material.course_id,
+        material_id=material.id,
+        knowledge_id=material.knowledge_id,
+        knowledge_base_id=material.knowledge_base_id,
+        dedup_key=dedup_key,
+        payload={"title": material.title, "course_id": material.course_id},
+    )
+    mastery_updated = 0
+    if created:
+        mastery_updated = await mastery_service.apply_material_complete(
+            db, student_id=user.id, material=material, now=now
+        )
+        await db.commit()
+    return {
+        "material_id": material.id,
+        "completed": True,
+        "created": created,
+        "mastery_updated": mastery_updated,
+    }
+
+
+async def completed_material_ids(
+    db: AsyncSession, student_id: int, material_ids: list[int]
+) -> set[int]:
+    if not material_ids:
+        return set()
+    rows = await db.scalars(
+        select(LearningEvent.material_id).where(
+            LearningEvent.student_id == student_id,
+            LearningEvent.event_type == EVENT_MATERIAL_COMPLETE,
+            LearningEvent.material_id.in_(material_ids),
+        )
+    )
+    return {int(material_id) for material_id in rows if material_id is not None}
 
 
 async def index_material(

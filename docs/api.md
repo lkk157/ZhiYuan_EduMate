@@ -92,12 +92,13 @@ JWT 载荷包含 `sub/ver/role/iat/exp`；角色变更或改密会递增 `token_
 | POST | `/materials/batch/review` | 批量审核 |
 | POST | `/materials/{id}/index/retry` | 重试 RAG 索引 |
 | DELETE | `/materials/{id}` | 软删除并同步删除 RAG 向量；索引中返回 409，RAG 不可用返回 502 |
+| POST | `/materials/{id}/complete` | 学生标记资料已学完（幂等）；首次完成按规则更新关联知识点掌握度 |
 | POST | `/materials/{id}/view` | 记录浏览 |
 | GET | `/materials/{id}/preview` | 在线预览（inline，不计下载） |
 | GET | `/materials/{id}/download` | 下载（计下载次数） |
 | GET | `/materials/rag-health` | RAG 健康状态 |
 
-支持类型：PDF、DOCX、PPTX、PNG、JPG、JPEG；单文件上限 200MB。自动审核仅覆盖关联章节的 PDF/DOCX/PPTX。
+支持类型：PDF、DOCX、PPTX、PNG、JPG、JPEG；单文件上限 200MB。自动审核仅覆盖关联章节的 PDF/DOCX/PPTX。学生调用资料列表时每项额外返回 `completed_by_me`（是否已标记学完）。
 
 ## 个人知识库
 
@@ -168,6 +169,18 @@ JWT 载荷包含 `sub/ver/role/iat/exp`；角色变更或改密会递增 `token_
 - 简答题可不写 `关键词：`，仍会导入；确认导入时调用本地 Ollama 为缺关键词的简答题提取关键词（返回 `keywords_source=llm`），模型不可用时照样导入（`keywords_source=none`），作答时按模型语义或相似度判分。
 - 同一文档内或与原题库重复的题干标记为 `duplicate/skipped` 跳过；结构错误题目标记 `error/failed` 并给出原因，不影响其余题目导入。
 - 配置项：`OLLAMA_BASE_URL`（Docker 内 `http://host.docker.internal:11434`）、`OLLAMA_MODEL`、`OLLAMA_TIMEOUT_SECONDS`、`OLLAMA_ENABLED`；模型不可用自动降级，不阻塞导入与答题。
+
+## 行为采集与掌握度
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/mastery` | 学生本人掌握度总览，支持 `course_id` 过滤；返回 `summary`、按课程/章节/知识点明细与 `recent_events` |
+| POST | `/materials/{id}/complete` | 学生标记资料已学完（幂等）；返回 `completed/created/mastery_updated` |
+
+- 采集范围：学生浏览资料、下载资料（同一资料同一天去重）、标记完成资料（每份资料一次）、提交习题（每题一次）、AI 提问（每条问答一次）；仅记录学生行为，写入 `learning_events`，`(student_id, dedup_key)` 唯一。
+- 掌握度：`knowledge_mastery` 按 `(student_id, knowledge_id)` 唯一；先验 25%，答对/答错按简化 BKT（学习 10%、失误 15%、猜测 25%）更新；完成资料按规则小幅提升（关联知识点则更新该点，仅关联章节则更新该章全部知识点）；未评估知识点返回默认值且 `observed=false`。
+- 等级：`weak`（<40%，待加强）、`medium`（40%–70%，巩固中）、`strong`（≥70%，已掌握）、`unobserved`（未评估）。
+- 课程删除时相关 `learning_events` 与 `knowledge_mastery` 记录随课程级联清理；`GET /home/overview` 的 `stats` 同时返回 `average_mastery`、`knowledge_count`、`observed_knowledge_count`、`weak_knowledge_count`。
 
 ## 健康检查
 

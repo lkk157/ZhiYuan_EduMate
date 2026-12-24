@@ -32,7 +32,9 @@ class MaterialMappingRequest(BaseModel):
         return self
 
 
-def material_out(material: Material, *, management: bool) -> dict:
+def material_out(
+    material: Material, *, management: bool, completed_by_me: bool | None = None
+) -> dict:
     payload = {
         "id": material.id,
         "scope": material.scope,
@@ -80,11 +82,15 @@ def material_out(material: Material, *, management: bool) -> dict:
                 "index_error": material.index_error,
             }
         )
+    if completed_by_me is not None:
+        payload["completed_by_me"] = bool(completed_by_me)
     return payload
 
 
-def material_list_out(material: Material, *, management: bool) -> dict:
-    data = material_out(material, management=management)
+def material_list_out(
+    material: Material, *, management: bool, completed_by_me: bool | None = None
+) -> dict:
+    data = material_out(material, management=management, completed_by_me=completed_by_me)
     # Serialize datetimes consistently for the JSON envelope.
     return {
         key: (value.isoformat() if isinstance(value, datetime) else value)

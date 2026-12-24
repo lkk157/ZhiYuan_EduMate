@@ -17,11 +17,13 @@ vi.mock('@/api/material', () => ({
   downloadMaterial: vi.fn(),
   previewMaterial: vi.fn(),
   markMaterialViewed: vi.fn(),
+  completeMaterial: vi.fn(),
   fetchRagHealth: vi.fn(),
 }))
 
 import { listCourses } from '@/api/course'
 import {
+  completeMaterial,
   listMaterials,
   markMaterialViewed,
   previewMaterial,
@@ -40,6 +42,7 @@ const MATERIAL = {
   status: 'approved',
   index_status: 'indexed',
   download_count: 5,
+  completed_by_me: false,
   created_at: '2026-10-23T08:00:00Z',
 }
 
@@ -60,8 +63,13 @@ describe('StudentMaterialsView', () => {
     listMaterials.mockReset()
     previewMaterial.mockReset()
     markMaterialViewed.mockReset()
+    completeMaterial.mockReset()
     previewMaterial.mockResolvedValue(new Blob(['%PDF-1.4'], { type: 'application/pdf' }))
     markMaterialViewed.mockResolvedValue({ code: 0, data: { view_count: 1 } })
+    completeMaterial.mockResolvedValue({
+      code: 0,
+      data: { material_id: 31, completed: true, created: true, mastery_updated: 1 },
+    })
     globalThis.URL.createObjectURL = vi.fn(() => 'blob:preview')
     globalThis.URL.revokeObjectURL = vi.fn()
     listCourses.mockResolvedValue({
@@ -104,5 +112,19 @@ describe('StudentMaterialsView', () => {
 
     expect(previewMaterial).toHaveBeenCalledWith(31)
     expect(markMaterialViewed).toHaveBeenCalledWith(31)
+  })
+
+  it('marks a material as completed from the table', async () => {
+    const wrapper = await mountMaterials()
+
+    const completeButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('标记学完'))
+    expect(completeButton).toBeTruthy()
+    await completeButton.trigger('click')
+    await flushPromises()
+
+    expect(completeMaterial).toHaveBeenCalledWith(31)
+    expect(wrapper.text()).toContain('已学完')
   })
 })

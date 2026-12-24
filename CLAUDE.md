@@ -37,6 +37,7 @@
 - 题库导入仅支持 `.docx`（≤5MB、≤200 题）：解析器 `app/services/exercise_docx.py`，逐题校验、题干去重跳过、错误题不阻断其余导入；简答题关键词可空；导入写审计 `exercise.import`。
 - 本地 Ollama 仅作辅助：`OLLAMA_BASE_URL/OLLAMA_MODEL/OLLAMA_TIMEOUT_SECONDS/OLLAMA_ENABLED`；模型不可用必须静默降级。导入时缺关键词的简答题尝试由模型提取关键词；作答时无关键词的简答题优先模型语义判分，失败回退参考答案相似度。提交响应返回 `grading_source`（`exact/keyword/llm/similarity`）与 `grading_feedback`。
 - 学生/教师题库入口为课程类目页：`/student/practice` → `/student/practice/:courseId`、`/teacher/exercises` → `/teacher/exercises/:courseId`。
+- 掌握度与行为采集：仅采集学生行为（浏览/下载资料按天去重、完成资料一次、提交习题一次、AI 问答一次），写入 `learning_events` 并以 `(student_id, dedup_key)` 幂等；`knowledge_mastery` 以 `(student_id, knowledge_id)` 唯一，简化 BKT 先验 0.25/学习 0.10/失误 0.15/猜测 0.25，完成资料按规则小幅提升，未评估默认 0.25 且 `observed=false`；课程删除级联清理；学生接口 `GET /mastery`、`POST /materials/{id}/complete`。
 - Docker 部署：`deploy/Dockerfile.api`、`deploy/Dockerfile.web`、`deploy/nginx.conf`、`docker-compose.yml`；上传文件使用 `uploads_data` 卷。
 
 ## 常用命令

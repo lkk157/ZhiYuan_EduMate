@@ -1,10 +1,10 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Download, FolderOpened, Search, View } from '@element-plus/icons-vue'
+import { CircleCheck, Download, FolderOpened, Search, View } from '@element-plus/icons-vue'
 
 import { listCourses } from '@/api/course'
-import { downloadMaterial, listMaterials } from '@/api/material'
+import { completeMaterial, downloadMaterial, listMaterials } from '@/api/material'
 import MaterialPreviewDialog from '@/components/MaterialPreviewDialog.vue'
 import { formatDateTime } from '@/utils/format'
 import { fileTypeLabel, formatFileSize } from '@/utils/material'
@@ -19,6 +19,7 @@ const courseFilter = ref('')
 const keyword = ref('')
 const previewVisible = ref(false)
 const previewItem = ref(null)
+const completingId = ref(null)
 
 async function loadCourses() {
   try {
@@ -71,6 +72,25 @@ async function download(row) {
     row.download_count += 1
   } catch (error) {
     ElMessage.error(error?.message || '下载资料失败')
+  }
+}
+
+async function complete(row) {
+  if (row.completed_by_me) return
+  completingId.value = row.id
+  try {
+    const body = await completeMaterial(row.id)
+    row.completed_by_me = true
+    const updated = body?.data?.mastery_updated || 0
+    if (updated) {
+      ElMessage.success(`已标记学完，${updated} 个知识点掌握度已更新`)
+    } else {
+      ElMessage.success('已标记学完')
+    }
+  } catch (error) {
+    ElMessage.error(error?.message || '标记学完失败')
+  } finally {
+    completingId.value = null
   }
 }
 
@@ -156,13 +176,31 @@ onMounted(async () => {
             <span class="time-text">{{ formatDateTime(row.created_at) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="160" fixed="right">
+        <el-table-column label="操作" width="250" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :icon="View" @click="openPreview(row)">
               预览
             </el-button>
             <el-button link type="primary" :icon="Download" @click="download(row)">
               下载
+            </el-button>
+            <el-tag
+              v-if="row.completed_by_me"
+              size="small"
+              type="success"
+              effect="light"
+            >
+              已学完
+            </el-tag>
+            <el-button
+              v-else
+              link
+              type="success"
+              :icon="CircleCheck"
+              :loading="completingId === row.id"
+              @click="complete(row)"
+            >
+              标记学完
             </el-button>
           </template>
         </el-table-column>

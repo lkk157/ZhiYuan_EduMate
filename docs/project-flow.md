@@ -1,6 +1,6 @@
 # EduMate 项目流程（唯一事实源）
 
-> 版本：v1.14（2026-12-24）
+> 版本：v1.15（2026-12-24）
 > 适用：本科毕业设计 · 双服务架构
 > 说明：本文档由批准后的实施计划落库，是项目阶段、产物、测试门禁与验收标准的唯一事实源。
 > 每个小阶段完成后，必须更新本文档的状态、产物、测试结果与提交哈希，并随 Git 提交。
@@ -49,7 +49,7 @@
 | P2.1 | 题库与答题 | 已完成 | `eec5752` · `feat(exercise): exercise bank and answering` |
 | P2.1.1 | 题库按课程分类与 Word 导入（本地模型辅助） | 已完成 | `309aa5c` · `feat(exercise): course-based bank, word import and local LLM assistance` |
 | P2.1.2 | 教师课程管理删除课程 | 已完成 | `6c7d64b` · `feat(course): delete course with cascade cleanup and RAG sync` |
-| P2.2 | 行为采集与掌握度 | 待开始 | — |
+| P2.2 | 行为采集与掌握度 | 已完成 | 待记录 · `feat(mastery): learning events and knowledge mastery` |
 | P2.3 | 个性化推荐 v2 | 待开始 | — |
 | P2.4 | 知识图谱与学习路径 | 待开始 | — |
 | P2.5 | 教师学情看板 | 待开始 | — |
@@ -339,9 +339,15 @@
 
 ### P2.2 行为采集与掌握度
 
-- `learning_events`（浏览/答题/问答/完成）、`knowledge_mastery`；规则 + 简化 BKT；冷启动默认值；掌握度查询与学生页面。
-- 测试：BKT 更新、边界 [0,1]、事件去重、冷启动。
-- 提交：`feat(mastery): behavior events and knowledge mastery`
+- **交付**：
+  - 新表 `learning_events`（student_id、event_type、course_id、material_id、exercise_id、knowledge_id、knowledge_base_id、dedup_key、payload_json，`(student_id, dedup_key)` 唯一）与 `knowledge_mastery`（student_id、knowledge_id、course_id、mastery、attempt_count、correct_count、study_count、last_event_at、last_event_type，`(student_id, knowledge_id)` 唯一）；迁移 `b3c4d5e6f7a8`。
+  - 行为采集：学生浏览/下载资料（同一资料按天去重）、调用 `POST /materials/{id}/complete` 标记资料学完（每份资料一次，幂等）、提交习题（每题一次）、AI 问答（每条问答记录一次）；仅记录学生行为，事件与业务动作同事务提交；课程删除时随课程级联清理。
+  - 掌握度模型：`app/services/mastery_service.py` 纯函数 `bkt_update`（学习 0.10、失误 0.15、猜测 0.25、先验 0.25）与 `study_boost`（完成资料学习转移）；答题按 `is_correct` 更新 `attempt_count/correct_count`（题目需关联 `knowledge_id`）；资料完成关联知识点则更新该点，仅关联章节则更新该章全部知识点；未评估知识点返回冷启动默认值 0.25 且 `observed=false`；等级 `weak<0.4` / `medium<0.7` / `strong>=0.7` / `unobserved`。
+  - 接口：`GET /mastery`（学生本人，支持 `course_id`；返回 summary、课程/章节/知识点明细（mastery/percent/level/observed/答题与学习次数）与最近 10 条学习行为）；`POST /materials/{id}/complete`；`GET /materials` 学生视角新增 `completed_by_me`；`GET /home/overview` 的 `stats` 接入真实 `average_mastery` 并新增 `knowledge_count/observed_knowledge_count/weak_knowledge_count`。
+  - 前端：学生导航新增「学习掌握度」（`/student/mastery`：课程筛选、统计卡、章节知识点进度条与等级、最近学习行为）；章节资料页与学习资料页新增「标记学完」按钮及已学完状态；学生首页新增「平均掌握度」统计卡。
+- **测试**：后端 `pytest`：**176 passed, 1 skipped**（新增 `tests/unit/test_mastery_bkt.py` 5 个 BKT/边界/等级单测与 `tests/integration/test_mastery.py` 4 个集成测试：冷启动与权限、答题事件与掌握度升降、资料浏览/下载/完成去重与章节规则、问答事件与课程删除清理）；`ruff check` / `ruff format --check`：通过；前端 `npm run test:unit -- --run`：**26 个测试文件 / 60 个测试通过**（新增 `MasteryView.spec.js`，更新学生首页/资料页/导航用例）；`npm run build`：成功。
+- **验证**：迁移在临时 SQLite 验证 upgrade/downgrade；临时 SQLite + 真实 uvicorn（8012）HTTP 冒烟：冷启动平均掌握度 0.25 → 答对 1 题并完成关联资料后知识点掌握度 0.5781 → 0.6203（答题 1 次、完成资料 1 次、等级巩固中），未评估知识点保持 0.25，最近行为为完成资料/浏览资料/习题作答，首页 `average_mastery=0.4351`、`observed_knowledge_count=1`，学生资料列表 `completed_by_me=true`，教师访问 `/mastery` 返回 403。（Docker 守护进程当时未运行，容器未重建；启动容器后启动脚本会自动执行迁移。）
+- **提交**：`feat(mastery): learning events and knowledge mastery`
 
 ### P2.3 个性化推荐 v2
 
@@ -412,3 +418,4 @@
 | 2026-12-24 | v1.12 | 完成 P2.1 题库与答题：新增 `exercises`、`answer_records` 迁移；教师题库 CRUD 与权限隔离；学生练习、自动判分（单选/多选/判断/简答关键词）、重复提交 409、错题本；教师题库管理页与学生习题练习页；演示种子新增 9 道示例习题 |
 | 2026-12-24 | v1.13 | P2.1.1 题库增强：学生/教师按课程类目进入；新增课程总览接口；Word（.docx）题库导入（模板下载、解析预览、确认导入、重复跳过、逐题错误、审计 `exercise.import`）；简答关键词可空；接入本地 Ollama 辅助关键词提取与语义判分（不可用自动降级相似度）；作答后保留原题选项并标注我的选择/正确答案；Vite 代理支持 `VITE_API_PROXY_TARGET` |
 | 2026-12-24 | v1.14 | P2.1.2 课程删除：教师课程管理新增删除按钮与 `DELETE /courses/{id}`；待审核课程锁定、有学生加入需名称确认、索引中拒绝；级联清理章节/知识点/选课/资料与 RAG 向量/习题/答题记录并清理上传文件，问答记录保留；RAG 失败 502 不落库；审计 `course.delete` |
+| 2026-12-24 | v1.15 | 完成 P2.2 行为采集与掌握度：新增 `learning_events` 与 `knowledge_mastery` 迁移；采集资料浏览/下载/完成、习题作答、问答行为并幂等去重；简化 BKT + 完成资料规则提升 + 冷启动先验 25%；新增 `GET /mastery`、`POST /materials/{id}/complete`，资料列表返回 `completed_by_me`，学生首页接入 `average_mastery`；前端新增「学习掌握度」页、资料「标记学完」与首页掌握度统计卡 |

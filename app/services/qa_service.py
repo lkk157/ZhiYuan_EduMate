@@ -15,6 +15,7 @@ from sqlalchemy.orm import selectinload
 from app.core.errors import ConflictError, ForbiddenError, RagError
 from app.db.models.course import Course
 from app.db.models.knowledge_base import KnowledgeBase
+from app.db.models.mastery import EVENT_QA_ASK
 from app.db.models.material import (
     MATERIAL_SCOPE_COURSE,
     MATERIAL_SCOPE_PERSONAL,
@@ -30,7 +31,7 @@ from app.db.models.qa import (
 )
 from app.db.models.rbac import ROLE_STUDENT, User
 from app.schemas.qa import AskRequest
-from app.services import course_service, knowledge_base_service
+from app.services import course_service, knowledge_base_service, mastery_service
 from app.services.rag_client import RagClient
 
 logger = logging.getLogger(__name__)
@@ -202,6 +203,21 @@ async def ask_question(
         status=status,
     )
     db.add(record)
+    if user.role.name == ROLE_STUDENT:
+        await db.flush()
+        await mastery_service.record_event(
+            db,
+            student_id=user.id,
+            event_type=EVENT_QA_ASK,
+            course_id=record.course_id,
+            knowledge_base_id=record.knowledge_base_id,
+            dedup_key=f"qa_ask:{record.id}",
+            payload={
+                "question": body.question[:100],
+                "scope": record.scope,
+                "hit": hit,
+            },
+        )
     await db.commit()
     return record
 

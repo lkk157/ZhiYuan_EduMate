@@ -68,6 +68,12 @@ const routes = [
         meta: { title: '我的知识库' },
       },
       {
+        path: 'mastery',
+        name: 'student-mastery',
+        component: () => import('@/views/student/MasteryView.vue'),
+        meta: { title: '学习掌握度' },
+      },
+      {
         path: 'practice',
         name: 'student-practice',
         component: () => import('@/views/student/PracticeCoursesView.vue'),

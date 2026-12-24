@@ -19,7 +19,7 @@ from fastapi import (
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.deps import get_current_user, require_permission
+from app.api.deps import get_current_user, require_permission, require_role
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFoundError, ValidationError, success
 from app.db.models.material import (
@@ -30,7 +30,7 @@ from app.db.models.material import (
     MATERIAL_STATUS_APPROVED,
     MATERIAL_STATUSES,
 )
-from app.db.models.rbac import ROLE_ADMIN, ROLE_TEACHER, User
+from app.db.models.rbac import ROLE_ADMIN, ROLE_STUDENT, ROLE_TEACHER, User
 from app.db.session import get_db, get_session_factory
 from app.schemas.material import (
     MaterialMappingRequest,
@@ -88,9 +88,23 @@ async def list_materials(
         index_status=index_status,
     )
     management = _management_view(user)
+    completed_ids: set[int] = set()
+    if user.role.name == ROLE_STUDENT:
+        completed_ids = await material_service.completed_material_ids(
+            db, user.id, [item.id for item in items]
+        )
     return success(
         {
-            "items": [material_list_out(item, management=management) for item in items],
+            "items": [
+                material_list_out(
+                    item,
+                    management=management,
+                    completed_by_me=(
+                        item.id in completed_ids if user.role.name == ROLE_STUDENT else None
+                    ),
+                )
+                for item in items
+            ],
             "total": total,
             "page": page,
             "page_size": page_size,
@@ -420,6 +434,19 @@ async def delete_material(
         db, user, material, rag_client=rag_client, ip=client_ip(request)
     )
     return success({"deleted": True, "material_id": material_id}, "资料已删除")
+
+
+@router.post("/{material_id}/complete")
+async def complete_material(
+    material_id: int,
+    user: User = Depends(require_role(ROLE_STUDENT)),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    material = await material_service.get_material(db, material_id)
+    await material_service.ensure_material_access(db, material, user)
+    result = await material_service.complete_material(db, user, material)
+    message = "已标记学完" if result["created"] else "该资料已标记学完"
+    return success(result, message)
 
 
 @router.post("/{material_id}/view")

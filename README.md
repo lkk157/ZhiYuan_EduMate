@@ -5,7 +5,7 @@
 - **EduMate 主服务**：用户/权限、课程体系、资料元数据、问答记录、推荐、学情与治理。
 - **知源 RAG 服务**（已有，独立部署）：文档解析、向量检索与 LLM 生成，通过 `/v1` HTTP API 接入。
 
-> 当前进度：**阶段一（P1.1–P1.10）已完成并收尾，tag `v0.1.0-phase1`；阶段二 P2.1 题库与答题已完成**。三角色权限、课程/资料审核与真实 RAG 索引、选课与邀请码、个人知识库、带引用问答、基础推荐、资料在线预览、自动审核与批量审核均已交付；P1.9.1 已支持软删除同步清理 RAG 向量，P1.10 完成前端阶段残留清理与教师首页真实数据接入；P2.1 新增教师题库管理与学生练习/判分/错题本。`docker compose up -d --build` 可一键启动，演示数据与冒烟脚本已通过验收。完整阶段计划见 [docs/project-flow.md](docs/project-flow.md)，需求见 [docs/requirements.md](docs/requirements.md)，API 见 [docs/api.md](docs/api.md)。
+> 当前进度：**阶段一（P1.1–P1.10）已完成并收尾，tag `v0.1.0-phase1`；阶段二 P2.1 题库与答题（含 P2.1.1 课程分类与 Word 导入、P2.1.2 课程删除）与 P2.2 行为采集与掌握度已完成**。三角色权限、课程/资料审核与真实 RAG 索引、选课与邀请码、个人知识库、带引用问答、基础推荐、资料在线预览、自动审核与批量审核均已交付；P1.9.1 已支持软删除同步清理 RAG 向量，P1.10 完成前端阶段残留清理与教师首页真实数据接入；P2.1 新增教师题库管理与学生练习/判分/错题本；P2.2 新增学习行为采集、简化 BKT 知识点掌握度与学生「学习掌握度」页面。`docker compose up -d --build` 可一键启动，演示数据与冒烟脚本已通过验收。完整阶段计划见 [docs/project-flow.md](docs/project-flow.md)，需求见 [docs/requirements.md](docs/requirements.md)，API 见 [docs/api.md](docs/api.md)。
 
 ## 技术栈
 
@@ -191,6 +191,14 @@ EduMate 使用 `X-API-Key` 鉴权。首次接入时运行：
 - 判分规则：单选、判断选对 100 分；多选全对 100 分、少选 50 分、错选 0 分；简答有 `keywords` 时按关键词命中比例计分（≥60 分判对），无关键词时优先调用本地 Ollama 大模型做语义判分，模型不可用时按参考答案相似度计分。
 - 本地大模型为可选增强：`OLLAMA_BASE_URL`（Docker 内默认 `host.docker.internal:11434`）、`OLLAMA_MODEL`（默认 `qwen2.5:7b-instruct-q4_K_M`）、`OLLAMA_ENABLED`；导入时会为缺关键词的简答题自动提取关键词，模型不可用时不影响导入与答题。
 - 每题仅可提交一次，重复提交返回 409；`scripts/seed_demo.py` 会为 3 门课程写入 9 道示例习题。
+
+## 行为采集与掌握度
+
+- **行为事件**（`learning_events`）：仅记录学生行为，包括浏览资料、下载资料（同一资料同一天只记一次）、标记完成资料（每份资料一次）、提交习题（每题一次）、AI 问答（每条问答记录一次）；通过 `(student_id, dedup_key)` 幂等去重，事件与业务操作同事务提交，课程删除时随课程级联清理。
+- **掌握度**（`knowledge_mastery`）：每个学生 × 知识点一条记录。答题按简化 BKT 更新（先验 25%、学习概率 10%、失误 15%、猜测 25%），答对提升、答错下降；标记完成资料按规则小幅提升（关联知识点则只提升该点，仅关联章节则提升该章全部知识点）；未评估知识点返回冷启动默认值 25% 且 `observed=false`。
+- **等级**：`weak` 待加强（<40%）、`medium` 巩固中（40%–70%）、`strong` 已掌握（≥70%）、`unobserved` 未评估。
+- **接口**：`GET /mastery`（学生本人，支持 `course_id`，返回总览、课程/章节/知识点明细与最近 10 条学习行为）、`POST /materials/{id}/complete`（幂等标记学完并更新掌握度）；`GET /materials` 学生视角返回 `completed_by_me`；`GET /home/overview` 的 `stats` 接入真实 `average_mastery`、`observed_knowledge_count`、`weak_knowledge_count`。
+- **前端**：学生端新增「学习掌握度」页（课程筛选、平均掌握度/已评估/待加强/课程数统计、章节知识点进度条与等级、最近学习行为）；章节资料页与学习资料页新增「标记学完」按钮；学生首页新增「平均掌握度」统计卡。
 
 ## 故障排查
 

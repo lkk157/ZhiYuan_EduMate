@@ -14,6 +14,7 @@ export const ROLE_MENUS = {
   student: [
     { label: '首页', path: '/student/home', icon: 'HomeFilled' },
     { label: '我的课程', path: '/student/courses', icon: 'Notebook' },
+    { label: '学习掌握度', path: '/student/mastery', icon: 'TrendCharts' },
     { label: 'AI 学伴问答', path: '/student/qa', icon: 'ChatDotRound' },
     { label: '问答记录', path: '/student/qa-history', icon: 'Clock' },
     { label: '学习资料', path: '/student/materials', icon: 'FolderOpened' },

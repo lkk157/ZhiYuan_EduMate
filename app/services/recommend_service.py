@@ -31,7 +31,7 @@ from app.db.models.qa import QARecord
 from app.db.models.rbac import User
 from app.schemas.course import course_out
 from app.schemas.material import material_list_out
-from app.services import course_service
+from app.services import course_service, mastery_service
 from app.services.material_service import MATERIAL_LOAD, ensure_material_access, get_material
 
 logger = logging.getLogger(__name__)
@@ -355,6 +355,7 @@ async def student_home(db: AsyncSession, user: User) -> dict[str, Any]:
             KnowledgeBase.status == KB_STATUS_ACTIVE,
         )
     )
+    mastery_stats = await mastery_service.student_mastery_stats(db, user)
 
     return {
         "stats": {
@@ -362,7 +363,10 @@ async def student_home(db: AsyncSession, user: User) -> dict[str, Any]:
             "weekly_questions": int(weekly_questions or 0),
             "recommendation_count": recommendations["total"],
             "personal_material_count": int(personal_count or 0),
-            "average_mastery": None,
+            "average_mastery": mastery_stats["average_mastery"],
+            "knowledge_count": mastery_stats["knowledge_count"],
+            "observed_knowledge_count": mastery_stats["observed_count"],
+            "weak_knowledge_count": mastery_stats["weak_count"],
         },
         "courses": [course_out(course, include_invite=False) for course in courses],
         "hot": recommendations["groups"]["hot"],

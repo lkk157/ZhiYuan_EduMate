@@ -60,6 +60,10 @@ export function markMaterialViewed(materialId) {
   return http.post(`/materials/${materialId}/view`)
 }
 
+export function completeMaterial(materialId) {
+  return http.post(`/materials/${materialId}/complete`)
+}
+
 export function fetchRagHealth() {
   return http.get('/materials/rag-health')
 }

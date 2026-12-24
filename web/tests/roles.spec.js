@@ -19,6 +19,7 @@ describe('role helpers', () => {
 
   it('only exposes delivered modules in navigation', () => {
     expect(menuForRole('student').map((item) => item.label)).toContain('习题练习')
+    expect(menuForRole('student').map((item) => item.label)).toContain('学习掌握度')
     expect(menuForRole('teacher').map((item) => item.label)).toContain('题库管理')
 
     const unreleased = ['学情看板', '系统配置']

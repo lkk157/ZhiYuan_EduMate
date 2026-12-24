@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
+from app.db.base import utc_now
 from app.db.models.course import (
     COURSE_STATUS_APPROVED,
     Chapter,
@@ -29,8 +30,9 @@ from app.db.models.exercise import (
     AnswerRecord,
     Exercise,
 )
+from app.db.models.mastery import EVENT_EXERCISE_ANSWER
 from app.db.models.rbac import ROLE_ADMIN, ROLE_STUDENT, User
-from app.services import course_service
+from app.services import course_service, mastery_service
 from app.services.audit_service import (
     ACTION_EXERCISE_CREATE,
     ACTION_EXERCISE_DELETE,
@@ -638,6 +640,29 @@ async def submit_answer(
         is_correct=result["is_correct"],
     )
     db.add(record)
+    now = utc_now()
+    await mastery_service.record_event(
+        db,
+        student_id=user.id,
+        event_type=EVENT_EXERCISE_ANSWER,
+        course_id=exercise.course_id,
+        exercise_id=exercise.id,
+        knowledge_id=exercise.knowledge_id,
+        dedup_key=f"exercise_answer:{exercise.id}",
+        payload={
+            "title": exercise.stem[:80],
+            "score": result["score"],
+            "is_correct": result["is_correct"],
+            "type": exercise.type,
+        },
+    )
+    await mastery_service.apply_exercise_answer(
+        db,
+        student_id=user.id,
+        exercise=exercise,
+        is_correct=result["is_correct"],
+        now=now,
+    )
     try:
         await db.commit()
     except IntegrityError as exc:
